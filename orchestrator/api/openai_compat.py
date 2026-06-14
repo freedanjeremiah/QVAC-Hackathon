@@ -1,17 +1,12 @@
-"""OpenAI-compatible request/response shapes for ComputePool.
+"""OpenAI-compatible request/response shapes and routes for ComputePool.
 
-Only the schema lives here for now. Routes (`/v1/models`, `/v1/chat/completions`)
-land in subsequent tasks.
+Exposes `/v1/models` and `/v1/chat/completions` (streaming + non-streaming),
+delegating inference to injected `run_inference` / `stream_inference` callables.
 """
 import uuid
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
-
-# ---------------------------------------------------------------------------
-# Route builder
-# ---------------------------------------------------------------------------
-# TODO(integration): mount build_router(db=get_db(), inft_client=app.state.inft_client) once A13 wires the client
 
 
 class ChatMessage(BaseModel):
@@ -63,36 +58,22 @@ from orchestrator.api.openai_auth import get_caller_wallet  # noqa: E402
 def build_router(
     *,
     db,
-    inft_client: Optional[object] = None,
-    signer=None,
     run_inference=None,
     stream_inference=None,
 ) -> APIRouter:
-    """Build the OpenAI-compatibility router. `db` is a Motor database; `inft_client` is
-    an optional INFTClient — when None, INFT-guarded pools pass through unchecked
-    (legacy behaviour preserved during the migration window).
+    """Build the OpenAI-compatibility router.
 
-    `signer` is an optional TEESigner; `run_inference` is an optional async callable.
-    Both must be provided together to enable the /v1/chat/completions route.
+    `db` is a Motor database. `run_inference` / `stream_inference` are optional
+    async callables that dispatch to the worker; when omitted the corresponding
+    route returns 503.
     """
     r = APIRouter(prefix="/v1")
-
-    def _checksum(addr: str) -> str:
-        # web3.py strict-validates address casing before ABI-encoding the call.
-        # The bearer-token wallet may be lowercase; normalize before passing it on.
-        from web3 import Web3
-        return Web3.to_checksum_address(addr)
 
     @r.get("/models")
     async def list_models(caller_wallet: str = Depends(get_caller_wallet)):
         out = []
         cursor = db.pools.find({"loaded": True})
         async for p in cursor:
-            tid = p.get("inft_token_id")
-            if tid is not None and inft_client is not None:
-                ok = await inft_client.is_authorized(token_id=tid, user=_checksum(caller_wallet))
-                if not ok:
-                    continue
             out.append({
                 "id": p["name"],
                 "object": "model",
@@ -118,17 +99,11 @@ def build_router(
                 pool = await db.pools.find_one({"model": req.model, "loaded": True})
             if pool is None:
                 raise HTTPException(status_code=404, detail=f"no loaded pool for model={req.model}")
-            tid = pool.get("inft_token_id")
-            if tid is not None and inft_client is not None:
-                ok = await inft_client.is_authorized(token_id=tid, user=_checksum(caller_wallet))
-                if not ok:
-                    raise HTTPException(status_code=403, detail="caller not authorized on INFT")
 
             async def gen():
                 import json as _json
                 import uuid as _uuid
                 chunk_id = f"chatcmpl-{_uuid.uuid4().hex[:24]}"
-                collected = []
                 async for ev in stream_inference(
                     pool_name=pool["name"],
                     prompt=_flatten_messages(req.messages),
@@ -136,7 +111,6 @@ def build_router(
                     temperature=req.temperature,
                 ):
                     if "token" in ev:
-                        collected.append(ev["token"])
                         payload = {
                             "id": chunk_id,
                             "object": "chat.completion.chunk",
@@ -157,13 +131,11 @@ def build_router(
                         }
                         yield f"data: {_json.dumps(final_payload, separators=(',', ':'))}\n\n"
                         yield "data: [DONE]\n\n"
-                        sig = signer.sign("".join(collected).encode())
-                        yield f"event: signature\ndata: {_json.dumps({'signer': signer.address, 'sig': '0x' + sig.hex()}, separators=(',', ':'))}\n\n"
 
             from fastapi.responses import StreamingResponse
             return StreamingResponse(gen(), media_type="text/event-stream")
 
-        if signer is None or run_inference is None:
+        if run_inference is None:
             raise HTTPException(status_code=503, detail="chat completions not configured")
 
         pool = await db.pools.find_one({"name": req.model, "loaded": True})
@@ -171,12 +143,6 @@ def build_router(
             pool = await db.pools.find_one({"model": req.model, "loaded": True})
         if pool is None:
             raise HTTPException(status_code=404, detail=f"no loaded pool for model={req.model}")
-
-        tid = pool.get("inft_token_id")
-        if tid is not None and inft_client is not None:
-            ok = await inft_client.is_authorized(token_id=tid, user=_checksum(caller_wallet))
-            if not ok:
-                raise HTTPException(status_code=403, detail="caller not authorized on INFT")
 
         result = await run_inference(
             pool_name=pool["name"],
@@ -199,12 +165,9 @@ def build_router(
                 total_tokens=result["tokens_in"] + result["tokens_out"],
             ),
         )
-        body_bytes = body.model_dump_json().encode()
-        sig = signer.sign(body_bytes)
-        headers = {
-            "X-Computepool-Signer": signer.address,
-            "X-Computepool-Signature": "0x" + sig.hex(),
-        }
-        return Response(content=body_bytes, media_type="application/json", headers=headers)
+        return Response(
+            content=body.model_dump_json().encode(),
+            media_type="application/json",
+        )
 
     return r

@@ -4,8 +4,7 @@ import ipaddress
 import os
 import re
 from datetime import datetime
-from enum import Enum
-from typing import Any, Literal, Optional
+from typing import Any, Optional
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, field_validator
@@ -16,7 +15,6 @@ POOLNAME_RE = re.compile(r"^[a-z0-9_-]{3,64}$")
 NODEID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 PEERID_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 HOST_RE = re.compile(r"^[A-Za-z0-9._-]+$")
-WALLET_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 
 ALLOW_PRIVATE_WORKER_URLS = os.environ.get("ALLOW_PRIVATE_WORKER_URLS", "1") == "1"
 
@@ -86,7 +84,6 @@ class NodeRegisterRequest(BaseModel):
     axl_ipv6: str
     ip_address: str
     worker_url: str
-    wallet_address: Optional[str] = None
 
     @field_validator("node_id")
     @classmethod
@@ -107,15 +104,6 @@ class NodeRegisterRequest(BaseModel):
     def _v_worker_url(cls, v: str) -> str:
         return _validate_worker_url(v)
 
-    @field_validator("wallet_address")
-    @classmethod
-    def _v_wallet(cls, v: Optional[str]) -> Optional[str]:
-        if v is None:
-            return v
-        if not WALLET_RE.match(v):
-            raise ValueError("wallet_address must be 0x + 40 hex chars")
-        return v
-
 
 class NodeRegisterResponse(BaseModel):
     ok: bool
@@ -133,8 +121,6 @@ class Node(BaseModel):
     registered_at: Optional[datetime] = None
     last_seen: Optional[datetime] = None
     status: str = "registered"
-    role: Optional[str] = None
-    layers: Optional[list[int]] = None
     model: Optional[str] = None
 
 
@@ -161,16 +147,8 @@ class PoolAddNodesRequest(BaseModel):
 
 class PoolInitializeRequest(BaseModel):
     model: str
-    price_per_token_usdc: float = Field(ge=0.0, le=100.0)
-    currency: Literal["USDC"] = "USDC"
-    stake_amount_wei: Optional[str] = None
-    deadline_unix: Optional[int] = None
-
-
-class Assignment(BaseModel):
-    node_id: str
-    role: Literal["entry", "exit"]
-    layers: list[int] = Field(min_length=2, max_length=2)
+    # Optional peer this pool may delegate to over the mesh.
+    delegate_peer_id: Optional[str] = None
 
 
 class Pool(BaseModel):
@@ -178,15 +156,12 @@ class Pool(BaseModel):
     owner_username: str
     node_ids: list[str] = []
     model: Optional[str] = None
-    price_per_token_usdc: Optional[float] = None
-    currency: Literal["USDC"] = "USDC"
     initialized: bool = False
     loaded: bool = False
-    assignments: Optional[list[Assignment]] = None
+    # Optional mesh delegate peer (replaces the old entry/exit layer-shard model).
+    delegate_peer_id: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
-    inft_token_id: int | None = None
-    inft_metadata_uri: str | None = None
 
 
 class InferRequest(BaseModel):
@@ -200,11 +175,7 @@ class InferResponse(BaseModel):
     tokens: Optional[int] = None
     elapsed_s: Optional[float] = None
     tokens_per_sec: Optional[float] = None
-    cost_usdc: float
-    currency: Literal["USDC"] = "USDC"
     pool: str
-    entry_node: str
-    exit_node: str
     request_id: str
     timings: Optional[dict[str, Any]] = None
 
@@ -221,8 +192,6 @@ def node_to_response(doc: dict) -> dict:
         "registered_at": doc.get("registered_at"),
         "last_seen": doc.get("last_seen"),
         "status": doc.get("status", "registered"),
-        "role": doc.get("role"),
-        "layers": doc.get("layers"),
         "model": doc.get("model"),
     }
 
@@ -233,76 +202,9 @@ def pool_to_response(doc: dict) -> dict:
         "owner_username": doc.get("owner_username"),
         "node_ids": doc.get("node_ids", []),
         "model": doc.get("model"),
-        "price_per_token_usdc": doc.get("price_per_token_usdc"),
-        "currency": doc.get("currency", "USDC"),
         "initialized": doc.get("initialized", False),
         "loaded": doc.get("loaded", False),
-        "assignments": doc.get("assignments"),
+        "delegate_peer_id": doc.get("delegate_peer_id"),
         "created_at": doc.get("created_at"),
         "updated_at": doc.get("updated_at"),
-        "inft_token_id": doc.get("inft_token_id"),
-        "inft_metadata_uri": doc.get("inft_metadata_uri"),
     }
-
-
-class CoalitionState(str, Enum):
-    PROPOSED = "proposed"
-    ACTIVATING = "activating"
-    ACTIVE = "active"
-    DISSOLVED = "dissolved"
-    EXPIRED = "expired"
-
-
-class Coalition(BaseModel):
-    id: str
-    pool_id: str
-    onchain_id: int | None = None
-    terms_hash: str
-    participants: list[str]
-    signatures: dict[str, str] = Field(default_factory=dict)
-    state: CoalitionState
-    deadline: datetime
-    created_at: datetime
-    tx_hashes: dict[str, str] = Field(default_factory=dict)
-
-
-class PaymentPoolState(str, Enum):
-    INITIALIZING = "initializing"
-    READY = "ready"
-    STREAMING = "streaming"
-    STOPPED = "stopped"
-
-
-class PaymentPool(BaseModel):
-    id: str
-    pool_id: str
-    superfluid_pool_address: str | None = None
-    super_token: str
-    member_units: dict[str, int] = Field(default_factory=dict)
-    state: PaymentPoolState = PaymentPoolState.INITIALIZING
-    current_flow_rate_wei_per_sec: str = "0"
-    created_at: datetime
-
-
-class PaymentState(str, Enum):
-    VERIFIED = "verified"
-    STREAMING = "streaming"
-    STOPPED = "stopped"
-    SETTLED = "settled"
-    ORPHANED = "orphaned"
-
-
-class Payment(BaseModel):
-    id: str
-    pool_id: str
-    payer: str
-    amount_usdc_micro: int
-    amount_usdcx_wei: str
-    flow_rate_wei_per_sec: str
-    estimated_duration_s: float
-    inference_request_id: str
-    state: PaymentState
-    created_at: datetime
-    stream_open_tx: str | None = None
-    stream_close_tx: str | None = None
-    settle_tx: str | None = None
