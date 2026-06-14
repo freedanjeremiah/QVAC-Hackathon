@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -17,6 +19,8 @@ from fastapi.templating import Jinja2Templates
 from pymongo.errors import DuplicateKeyError
 
 from . import db
+from . import worker_client
+from .audit import AuditLog
 from .auth import (
     generate_api_key,
     get_current_user,
@@ -157,21 +161,78 @@ async def healthcheck_loop(app: FastAPI) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Worker dispatch stubs.
+# Worker dispatch (Task 6).
 #
-# Task 6 wires the real worker client (orchestrator/worker_client.py). Until
-# then these raise NotImplementedError so the control-plane routes import and
-# mount cleanly while inference returns a clear error.
+# Inference is dispatched to the Node QVAC worker over HTTP via
+# orchestrator/worker_client.py. A module-level AuditLog records a structured
+# entry per dispatch (TTFT, token counts, throughput) for the dashboard.
 # ---------------------------------------------------------------------------
-async def run_inference(pool: dict, body: dict) -> dict:  # pragma: no cover - stub
-    raise NotImplementedError("worker dispatch wired in Task 6")
+audit = AuditLog(path=os.environ.get("AUDIT_LOG_PATH", "logs/orchestrator.jsonl"))
+
+
+def _pool_target(pool: dict, body: dict | None = None) -> str:
+    """Best-effort classification of where a dispatch is served."""
+    if pool.get("delegate_peer_id") or (body or {}).get("delegate"):
+        return "delegate"
+    return "local"
+
+
+async def run_inference(*, pool: dict, body: dict) -> dict:
+    """Non-streaming dispatch with audit logging."""
+    request_id = uuid.uuid4().hex
+    result = await worker_client.run_inference(pool=pool, body=body)
+    audit.record(
+        event="inference",
+        request_id=request_id,
+        pool=pool.get("name"),
+        target=_pool_target(pool, body),
+        tokens_in=result.get("tokens_in", 0),
+        tokens_out=result.get("tokens_out", 0),
+        ttft_ms=None,
+        tokens_per_sec=None,
+    )
+    return result
 
 
 async def run_inference_stream(
-    pool: dict, body: dict, request_id: str
-) -> AsyncIterator[Dict[str, Any]]:  # pragma: no cover - stub
-    raise NotImplementedError("worker dispatch wired in Task 6")
-    yield  # make this an async generator
+    *, pool: dict, body: dict, request_id: str
+) -> AsyncIterator[Dict[str, Any]]:
+    """Streaming dispatch wrapper that times TTFT and audits on completion."""
+    started = time.monotonic()
+    first_token_at: float | None = None
+    tokens_in = 0
+    tokens_out = 0
+    target = _pool_target(pool, body)
+
+    try:
+        async for ev in worker_client.run_inference_stream(
+            pool=pool, body=body, request_id=request_id
+        ):
+            event = ev.get("event")
+            if event == "token" and first_token_at is None:
+                first_token_at = time.monotonic()
+            if event == "token":
+                tokens_out += 1
+            elif event == "meta":
+                tokens_in = ev.get("tokens_in", tokens_in)
+            elif event == "done":
+                tokens_in = ev.get("tokens_in", tokens_in)
+                tokens_out = ev.get("tokens_out", tokens_out)
+            yield ev
+    finally:
+        elapsed = time.monotonic() - started
+        ttft_ms = round((first_token_at - started) * 1000, 2) if first_token_at else None
+        tps = round(tokens_out / elapsed, 2) if elapsed > 0 and tokens_out else None
+        audit.record(
+            event="inference",
+            request_id=request_id,
+            pool=pool.get("name"),
+            target=target,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            ttft_ms=ttft_ms,
+            tokens_per_sec=tps,
+        )
 
 
 @asynccontextmanager
@@ -201,12 +262,12 @@ async def lifespan(app: FastAPI):
         data = await run_inference(pool=pool, body={
             "prompt": prompt, "max_tokens": max_tokens, "temperature": temperature,
         })
-        tokens_out = int(data.get("tokens") or 0)
+        tokens_out = int(data.get("tokens_out") or 0)
         return {
-            "output": data.get("text") or "",
-            "tokens_in": 0,
+            "output": data.get("output") or "",
+            "tokens_in": int(data.get("tokens_in") or 0),
             "tokens_out": tokens_out,
-            "hit_max": tokens_out >= max_tokens,
+            "hit_max": bool(data.get("hit_max", tokens_out >= max_tokens)),
         }
 
     async def _openai_stream(*, pool_name, prompt, max_tokens, temperature=0.7, **_):
@@ -224,7 +285,11 @@ async def lifespan(app: FastAPI):
                     tokens_out += 1
                     yield {"token": tok}
             elif ev.get("event") == "done":
-                yield {"done": True, "tokens_in": 0, "tokens_out": int(ev.get("tokens") or tokens_out)}
+                yield {
+                    "done": True,
+                    "tokens_in": int(ev.get("tokens_in") or 0),
+                    "tokens_out": int(ev.get("tokens_out") or ev.get("tokens") or tokens_out),
+                }
 
     app.include_router(build_openai_compat_router(
         db=db.get_db(),
@@ -686,12 +751,30 @@ async def _load_pool_for_infer(name: str, user: dict) -> dict | None:
 
 @app.get("/api/state")
 async def api_state(user: dict = Depends(get_current_user)):
-    nodes_docs = await db.nodes().find({"owner_username": user["username"]}).to_list(length=10_000)
-    pools_docs = await db.pools().find({"owner_username": user["username"]}).to_list(length=1000)
+    """Dashboard state: existing nodes/pools plus mesh devices and audit events.
+
+    ``devices`` and ``events`` are additive fields consumed by the Task 7
+    dashboard; the original ``nodes``/``pools``/``models`` keys are unchanged.
+    If the pools/nodes collections are unreachable we still return the audit
+    events with empty device lists so the dashboard degrades gracefully.
+    """
+    try:
+        nodes_docs = await db.nodes().find({"owner_username": user["username"]}).to_list(length=10_000)
+        pools_docs = await db.pools().find({"owner_username": user["username"]}).to_list(length=1000)
+    except Exception:
+        logger.exception("api_state: failed to read pools/nodes")
+        nodes_docs, pools_docs = [], []
+
+    nodes = [node_to_response(d) for d in nodes_docs]
+    pools = [pool_to_response(d) for d in pools_docs]
     return {
         "user": {"username": user["username"]},
-        "nodes": [node_to_response(d) for d in nodes_docs],
-        "pools": [pool_to_response(d) for d in pools_docs],
+        "nodes": nodes,
+        "pools": pools,
+        # Dashboard-facing aliases (Task 7). "devices" surfaces known
+        # nodes/pools; "events" is the orchestrator audit ring.
+        "devices": nodes + pools,
+        "events": audit.events,
         "models": list(SUPPORTED_MODELS),
     }
 
