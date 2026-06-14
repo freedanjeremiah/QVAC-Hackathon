@@ -1,0 +1,12 @@
+[
+  "QVAC runs all AI inference locally on the device with no cloud dependency.",
+  "P2P delegation lets a phone offload heavy inference to a nearby laptop over a peer-to-peer connection.",
+  "Time to first token (TTFT) measures how quickly a model starts responding after a prompt.",
+  "Running models on-device keeps user data private because nothing is ever sent to a remote server.",
+  "Edge AI reduces latency by avoiding a network round-trip to a datacenter.",
+  "Small quantized models like Qwen3 0.6B can run on consumer laptops and even modern phones.",
+  "Retrieval-augmented generation grounds a model's answers in a local document corpus before generating.",
+  "QVAC uses a llama.cpp-based runtime with GPU acceleration via Metal, Vulkan, and OpenCL.",
+  "On-device inference works fully offline, so it keeps responding even with no internet connection.",
+  "The mesh lets a low-RAM consumer node delegate large jobs to a higher-capacity provider node."
+]

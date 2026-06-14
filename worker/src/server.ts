@@ -9,10 +9,14 @@
 //
 // The model is loaded ONCE at startup and kept alive — the SDK pays a ~30s
 // Bare-runtime init + slow model load, so per-request loading is a non-starter.
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import { AuditLogger, fileSink } from "./audit.js";
 import { LlmEngine } from "./qvac-llm.js";
+import { RagEngine } from "./qvac-rag.js";
+import { VisionEngine } from "./qvac-vision.js";
 import { delegate } from "./delegate.js";
 import { route } from "./router.js";
 import { SMALL_LLM, BIG_LLM } from "./models.js";
@@ -38,6 +42,57 @@ mkdirSync("logs", { recursive: true });
 const audit = new AuditLogger(DEVICE_ID, fileSink("logs/worker.jsonl"));
 const llm = new LlmEngine(MODEL_SRC);
 let modelLoaded = false;
+
+// Lazy module-level RAG/vision engines. Each spawns a model download on first
+// load, so we only build them on first use and reuse thereafter. A cached
+// promise guards against two concurrent first-requests double-loading.
+const __dirname = dirname(fileURLToPath(import.meta.url));
+// The worker runs via tsx from src/, so this module lives at worker/src/server.ts;
+// the demo corpus sits at worker/scripts/corpus.json, i.e. ../scripts from here.
+const CORPUS_PATH = join(__dirname, "..", "scripts", "corpus.json");
+
+let ragEngine: RagEngine | null = null;
+let ragLoading: Promise<RagEngine> | null = null;
+async function getRag(): Promise<RagEngine> {
+  if (ragEngine) return ragEngine;
+  if (!ragLoading) {
+    ragLoading = (async () => {
+      const corpus = JSON.parse(readFileSync(CORPUS_PATH, "utf8")) as string[];
+      const engine = new RagEngine();
+      app.log.info(`loading EMBED_MODEL for RAG (${corpus.length} docs)...`);
+      await engine.load(corpus);
+      audit.modelLoad("EMBED_MODEL");
+      ragEngine = engine;
+      app.log.info("EMBED_MODEL loaded");
+      return engine;
+    })().catch((err) => {
+      ragLoading = null; // allow retry on next request
+      throw err;
+    });
+  }
+  return ragLoading;
+}
+
+let visionEngine: VisionEngine | null = null;
+let visionLoading: Promise<VisionEngine> | null = null;
+async function getVision(): Promise<VisionEngine> {
+  if (visionEngine) return visionEngine;
+  if (!visionLoading) {
+    visionLoading = (async () => {
+      const engine = new VisionEngine();
+      app.log.info("loading VISION_MODEL for multimodal...");
+      await engine.load();
+      audit.modelLoad("VISION_MODEL");
+      visionEngine = engine;
+      app.log.info("VISION_MODEL loaded");
+      return engine;
+    })().catch((err) => {
+      visionLoading = null; // allow retry on next request
+      throw err;
+    });
+  }
+  return visionLoading;
+}
 
 const app = Fastify({ logger: true });
 
@@ -68,6 +123,7 @@ interface GenerateBody {
   temperature?: number;
   modality?: "text" | "image" | "rag";
   image_path?: string;
+  rag_query?: string;
 }
 
 app.post<{ Body: GenerateBody }>("/generate", async (req, reply) => {
@@ -103,9 +159,60 @@ app.post<{ Body: GenerateBody }>("/generate", async (req, reply) => {
   try {
     send({ event: "meta", tokens_in: promptTokensEst });
 
-    if (decision.target === "local") {
+    if (decision.target === "local" && modality === "image") {
+      // Vision is single-shot: describe() returns the full string (no stream).
+      // Require an image to attach.
+      if (!body.image_path) {
+        send({ event: "error", error: "image_path required" });
+        reply.raw.end();
+        return;
+      }
+      const vision = await getVision();
+      const text = await vision.describe(prompt, body.image_path);
+      ttftMs = Date.now() - startedAt; // time-to-result for a single-shot call
+      fullText = text;
+      tokens = text.trim() ? text.trim().split(/\s+/).length : 0; // approx (word count)
+      const elapsedS = (Date.now() - startedAt) / 1000;
+      tokensPerSec = elapsedS > 0 ? tokens / elapsedS : 0;
+      // Emit the whole result as one token event, then done.
+      send({ event: "token", delta: text });
+      send({
+        event: "done",
+        tokens,
+        tokens_in: promptTokensEst,
+        text: fullText,
+      });
+      audit.inference({
+        target: decision.target,
+        prompt,
+        tokens,
+        ttftMs,
+        tokensPerSec,
+      });
+      reply.raw.end();
+      return;
+    } else if (decision.target === "local") {
+      // Build the history to stream through the LLM. For RAG, retrieve context
+      // from the local corpus and prepend it as a system message.
+      let activeHistory = history;
+      if (modality === "rag") {
+        const rag = await getRag();
+        const hits = await rag.search(body.rag_query ?? prompt, 3);
+        const context = hits.join("\n---\n");
+        activeHistory = [
+          {
+            role: "system",
+            content:
+              "Use the following retrieved context to answer the question. " +
+              "If the context is not relevant, answer from your own knowledge.\n\n" +
+              `Context:\n${context}`,
+          },
+          { role: "user", content: prompt },
+        ];
+      }
+
       // Drive the local engine; capture the generator's RETURN value (metrics).
-      const gen = llm.complete(history);
+      const gen = llm.complete(activeHistory);
       let next = await gen.next();
       while (!next.done) {
         const tok = next.value;
@@ -186,6 +293,14 @@ async function shutdown() {
     if (modelLoaded) {
       await llm.unload();
       audit.modelUnload(MODEL_NAME);
+    }
+    if (ragEngine) {
+      await ragEngine.unload().catch(() => {});
+      audit.modelUnload("EMBED_MODEL");
+    }
+    if (visionEngine) {
+      await visionEngine.unload().catch(() => {});
+      audit.modelUnload("VISION_MODEL");
     }
   } finally {
     process.exit(0);
