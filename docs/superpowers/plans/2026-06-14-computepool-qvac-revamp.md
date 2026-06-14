@@ -722,9 +722,10 @@ git commit -m "feat: OpenAI-compat shim + /api/state for dashboard"
 
 - [ ] **Step 1: Bring in the frontend**
 
+Source is the local computepool checkout:
 ```bash
-cp -r /tmp/computepool/frontend ./frontend
-cd frontend && npm install
+cp -r "C:/Users/freed/OneDrive/Desktop/computepool/frontend" ./frontend
+cd frontend && npm uninstall wagmi viem ethers 2>/dev/null; npm install
 ```
 
 - [ ] **Step 2: Strip chain UI**
@@ -797,11 +798,11 @@ git commit -m "feat: scripted demo run + sample audit artifact"
 
 - [ ] **Step 1: Delete disqualifying legacy code**
 
+The QVAC-Hackathon repo is built fresh in `node/` + `frontend/`, so legacy chain/torch code from computepool is simply never copied in — there is nothing to delete. Confirm none leaked:
 ```bash
-rm -rf contracts facilitator sponsors orchestrator docker
-rm -f worker/model.py worker/axl_client.py worker/framing.py worker/pipeline.py
+ls contracts facilitator sponsors orchestrator worker 2>/dev/null && echo "LEAK: remove these" || echo "clean"
 ```
-(If these were never copied into this repo, skip — the repo is QVAC-Hackathon, built fresh in `node/`.)
+Expected: `clean`.
 
 - [ ] **Step 2: Add Apache-2.0 LICENSE**
 
