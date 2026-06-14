@@ -167,23 +167,35 @@ export function fileSink(path: string) { const fs = require("node:fs"); return (
 
 **Files:** Create `worker/src/qvac-llm.ts`, `worker/src/qvac-rag.ts`, `worker/src/qvac-vision.ts`. Use the SDK shapes proven in Task 0 Step 8.
 
+> **Real SDK API (proven in T0, commit 0cc79d5 — see `worker/scripts/smoke-llm.ts` comment block):** `loadModel(opts)` resolves to the modelId **string**. `completion(params)` returns a `CompletionRun` with `.events` (AsyncIterable; `tokenStream` is DEPRECATED — do not use) and `.final` (Promise<CompletionFinal>). Stream tokens by filtering `event.type === "contentDelta"` → `event.text`. Metrics come from `.final` stats: `generatedTokens`, `timeToFirstToken`, `tokensPerSecond`, `backendDevice`. The SDK spawns a **Bare runtime subprocess** with a 30s init timeout — load the model once and keep the engine alive; never load/unload per request.
+
 - [ ] **Step 1: `worker/src/qvac-llm.ts`**
 
 ```ts
 import { loadModel, completion, unloadModel } from "@qvac/sdk";
-export interface CompletionMetrics { text: string; tokens: number; ttftMs: number; tokensPerSec: number; }
+export interface CompletionMetrics { text: string; tokens: number; ttftMs: number; tokensPerSec: number; device: string; }
 export class LlmEngine {
   private modelId: string | null = null;
   constructor(private modelSrc: unknown) {}
   async load() { this.modelId = await loadModel({ modelSrc: this.modelSrc as any, modelType: "llm" }); }
   async unload() { if (this.modelId) await unloadModel({ modelId: this.modelId }); this.modelId = null; }
+  // Yields token text deltas; returns final metrics from the SDK's own stats.
   async *complete(history: { role: string; content: string }[]): AsyncGenerator<string, CompletionMetrics> {
     if (!this.modelId) throw new Error("model not loaded");
-    const result = completion({ modelId: this.modelId, history, stream: true });
-    const t = Date.now(); let ttftMs = 0, tokens = 0, text = "";
-    for await (const tok of result.tokenStream) { if (!ttftMs) ttftMs = Date.now() - t; tokens++; text += tok; yield tok; }
-    const secs = Math.max((Date.now() - t) / 1000, 1e-6);
-    return { text, tokens, ttftMs, tokensPerSec: tokens / secs };
+    const run = completion({ modelId: this.modelId, history, stream: true });
+    let text = "";
+    for await (const ev of run.events) {
+      if (ev.type === "contentDelta") { text += ev.text; yield ev.text; }
+    }
+    const final = await run.final;
+    const s: any = final.stats ?? final; // align field path to installed typings
+    return {
+      text,
+      tokens: s.generatedTokens,
+      ttftMs: s.timeToFirstToken,
+      tokensPerSec: s.tokensPerSecond,
+      device: s.backendDevice,
+    };
   }
 }
 ```
@@ -209,7 +221,7 @@ import { VISION_MODEL } from "./models.js";
 export class VisionEngine {
   private modelId: string | null = null;
   async load() { this.modelId = await loadModel({ modelSrc: VISION_MODEL as any, modelType: "llm" }); }
-  async describe(prompt: string, imagePath: string): Promise<string> { if (!this.modelId) throw new Error("vision not loaded"); const r = completion({ modelId: this.modelId, history: [{ role: "user", content: prompt, images: [imagePath] } as any], stream: false }); return (r as any).text ?? ""; }
+  async describe(prompt: string, imagePath: string): Promise<string> { if (!this.modelId) throw new Error("vision not loaded"); const run = completion({ modelId: this.modelId, history: [{ role: "user", content: prompt, images: [imagePath] } as any], stream: false }); const final = await run.final; return (final as any).text ?? (final as any).content ?? ""; }
   async unload() { if (this.modelId) await unloadModel({ modelId: this.modelId }); this.modelId = null; }
 }
 ```
