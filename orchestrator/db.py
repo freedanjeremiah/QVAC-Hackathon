@@ -6,10 +6,9 @@ from typing import Optional
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 
 
-DEFAULT_URI = (
-    "mongodb+srv://maintainer_philix:qwertyuiop@carbonpi.hiozz58.mongodb.net/"
-    "?retryWrites=true&w=majority"
-)
+# Local MongoDB by default. Set MONGODB_URI for a remote/Atlas cluster.
+# Never commit credentials — this repo is public under Apache-2.0.
+DEFAULT_URI = "mongodb://localhost:27017"
 DEFAULT_DB = "computepool"
 
 
