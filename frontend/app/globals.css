@@ -1,0 +1,80 @@
+/* ComputePool — port of design's prototype CSS. Theme is driven by JS at runtime. */
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: var(--font-body), 'Instrument Sans', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background: #FAFAF7; /* overridden by ThemeProvider */
+}
+a { text-decoration: none; }
+button { font-family: inherit; }
+::selection { background: rgba(67, 56, 202, 0.2); }
+
+@keyframes cp-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+@keyframes cp-flow-dash {
+  to { stroke-dashoffset: -60; }
+}
+.cp-flow {
+  animation: cp-flow-dash 2s linear infinite;
+}
+
+/* Landing — "How it works": Tamizh-style row where hovered column flex-grows */
+.cp-howit-works-row {
+  display: flex;
+  flex-direction: row;
+  gap: 24px;
+  align-items: stretch;
+}
+
+.cp-howit-works-expand {
+  flex: 1 1 0;
+  min-width: 0;
+  cursor: default;
+  transition: flex 0.3s ease-out;
+  border-radius: 12px;
+}
+
+@media (min-width: 768px) {
+  .cp-howit-works-expand {
+    min-width: 140px;
+  }
+}
+
+.cp-howit-works-expand:hover,
+.cp-howit-works-expand:focus-within {
+  flex: 2 1 0;
+}
+
+.cp-howit-works-expand:focus-visible {
+  outline: 2px solid var(--cp-primary, #4338ca);
+  outline-offset: 2px;
+}
+
+@media (hover: none) {
+  .cp-howit-works-expand:hover {
+    flex: 1 1 0;
+  }
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  background: #E8E5DF;
+  border-radius: 2px;
+  outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px; height: 18px;
+  border-radius: 9px;
+  background: var(--cp-primary, #4338CA);
+  cursor: pointer;
+  border: 3px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+}
