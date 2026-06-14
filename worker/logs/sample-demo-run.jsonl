@@ -1,0 +1,5 @@
+{"ts":"2026-06-14T20:30:37.655Z","kind":"model_load","device":"provider","model":"BIG_LLM"}
+{"ts":"2026-06-14T20:30:53.934Z","kind":"inference","device":"provider","target":"local","prompt":"Name three benefits of on-device AI.","tokens":346,"ttftMs":190.067,"tokensPerSec":115.99038017355647}
+{"ts":"2026-06-14T20:30:59.274Z","kind":"inference","device":"provider","target":"local","prompt":"Explain how P2P delegated inference improves privacy and latency, in about 200 words.","tokens":564,"ttftMs":40.181,"tokensPerSec":198.17238678611824}
+{"ts":"2026-06-14T20:31:56.335Z","kind":"model_load","device":"provider","model":"EMBED_MODEL"}
+{"ts":"2026-06-14T20:32:11.995Z","kind":"inference","device":"provider","target":"local","prompt":"Why is on-device AI private?","tokens":308,"ttftMs":13115.28,"tokensPerSec":182.4169055459477}
