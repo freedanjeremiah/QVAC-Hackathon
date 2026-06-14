@@ -13,15 +13,12 @@ export default function InferStep2() {
   const router = useRouter();
   const { state, setState } = useInferState();
   const [prompt, setPrompt] = React.useState(state.prompt);
-  const [budget, setBudget] = React.useState(state.budget);
   const [maxTokens, setMaxTokens] = React.useState(state.maxTokens);
 
   const live = state.mode === "live";
-  const price = state.pricePerTokenUsdc || 0.0001;
-  const estCost = (price * maxTokens).toFixed(4);
 
   const proceed = () => {
-    setState({ ...state, prompt, budget, maxTokens });
+    setState({ ...state, prompt, maxTokens });
     router.push("/infer/review");
   };
 
@@ -52,42 +49,30 @@ export default function InferStep2() {
       </Card>
 
       <Card padding={isMobile ? 20 : 32}>
-        <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: T.text2 }}>Budget</div>
-        <div style={{ marginTop: 14, fontFamily: FONT_DISPLAY, fontSize: isMobile ? 44 : 64, fontWeight: 600, color: T.text1, letterSpacing: "-0.03em", lineHeight: 1 }}>
-          {budget.toFixed(2)}
-          <span style={{ fontSize: isMobile ? 16 : 22, color: T.text2, marginLeft: 8, fontWeight: 500 }}>USDCx</span>
-        </div>
-        <input type="range" min="0.10" max="5.00" step="0.01" value={budget}
-          onChange={(e) => setBudget(parseFloat(e.target.value))}
-          style={{ width: "100%", marginTop: 20, accentColor: T.primary }}
-        />
-        <div style={{ display: "flex", justifyContent: "space-between", fontFamily: FONT_MONO, fontSize: 11, color: T.text3 }}>
-          <span>0.10</span><span>5.00</span>
-        </div>
-
-        <div style={{ marginTop: 16, paddingTop: 14, borderTop: `1px solid ${T.border}` }}>
+        <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: T.text2 }}>Generation</div>
+        <div style={{ marginTop: 18, paddingTop: 0 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8 }}>
             <span style={{ fontFamily: FONT_BODY, fontSize: 13, color: T.text2 }}>Max tokens</span>
             <span style={{ fontFamily: FONT_MONO, fontSize: 13, color: T.text1, fontWeight: 500 }}>{maxTokens}</span>
           </div>
-          <input type="range" min="5" max={live ? "60" : "300"} step="1" value={maxTokens}
+          <input type="range" min="5" max={live ? "256" : "300"} step="1" value={maxTokens}
             onChange={(e) => setMaxTokens(parseInt(e.target.value, 10))}
             style={{ width: "100%", accentColor: T.primary }}
           />
           <div style={{ display: "flex", justifyContent: "space-between", fontFamily: FONT_MONO, fontSize: 11, color: T.text3 }}>
-            <span>5</span><span>{live ? "60 (live cap)" : "300"}</span>
+            <span>5</span><span>{live ? "256" : "300"}</span>
           </div>
         </div>
 
         <div style={{ marginTop: 16, paddingTop: 14, borderTop: `1px solid ${T.border}`, display: "flex", flexDirection: "column", gap: 10 }}>
-          <RowKV k="Est. cost"     v={`${estCost} USDC`}/>
-          <RowKV k="Price per tok" v={`${price.toFixed(6)} USDC`}/>
-          <RowKV k="Est. duration" v={`~${Math.round(maxTokens * (live ? 8 : 0.05))} seconds`}/>
+          <RowKV k="Model" v={state.modelName}/>
+          <RowKV k="Pool"  v={state.poolName}/>
+          <RowKV k="Est. duration" v={`~${Math.round(maxTokens * (live ? 0.1 : 0.05))} seconds`}/>
         </div>
         <div style={{ marginTop: 16, fontFamily: FONT_BODY, fontSize: 13, color: T.text2, lineHeight: 1.5 }}>
           {live
-            ? "You'll authorize an EIP-3009 transferWithAuthorization on Step 3. The relayer settles after the stream completes; unused authorization is wasted (single-shot)."
-            : "Demo mode replays a canned animation — no on-chain payment is signed."}
+            ? "The orchestrator routes this request to the best QVAC device — locally if it can keep up, or delegated to a faster peer over P2P. No payment, no settlement."
+            : "Demo mode replays a canned token stream — no live device is contacted."}
         </div>
         <Button kind="primary" full disabled={!prompt} onClick={proceed} style={{ marginTop: 20, padding: "14px 24px" }}>
           Continue →

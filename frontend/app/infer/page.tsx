@@ -3,15 +3,15 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useT, FONT_DISPLAY, FONT_BODY, FONT_MONO } from "@/components/cp/theme";
-import { Badge, Button, Card } from "@/components/cp/primitives";
+import { Badge, Button } from "@/components/cp/primitives";
 import { useInferState } from "@/lib/use-infer-state";
 import { useApiState } from "@/lib/use-api-state";
 import type { Pool } from "@/lib/api";
 
 const DEMO_MODELS = [
-  { id: "qwen",    name: "Qwen3-4B-Instruct", model: "Qwen/Qwen2.5-3B-Instruct", params: "4B parameters", pools: 2, latency: "11 tok/s", price: "0.02" },
-  { id: "llama",   name: "Llama-3.1-8B",      model: "meta-llama/Llama-3.2-3B",  params: "8B parameters", pools: 1, latency: "8 tok/s",  price: "0.04" },
-  { id: "mistral", name: "Mistral-7B",        model: "mistral/mistral-7b",       params: "7B parameters", pools: 1, latency: "9 tok/s",  price: "0.03" },
+  { id: "qwen",    name: "Qwen3-4B-Instruct", model: "Qwen/Qwen2.5-3B-Instruct", params: "4B parameters", latency: "11 tok/s" },
+  { id: "llama",   name: "Llama-3.1-8B",      model: "meta-llama/Llama-3.2-3B",  params: "8B parameters", latency: "8 tok/s" },
+  { id: "mistral", name: "Mistral-7B",        model: "mistral/mistral-7b",       params: "7B parameters", latency: "9 tok/s" },
 ];
 
 function paramsLabel(model: string): string {
@@ -39,12 +39,12 @@ export default function InferStep1() {
         Choose a model
       </h1>
       <p style={{ fontFamily: FONT_BODY, fontSize: 16, color: T.text2, textAlign: "center", margin: "0 0 16px" }}>
-        Each pool is a coalition of operators running the model in shards.
+        Each pool runs on QVAC devices — served locally, or delegated to a faster peer over P2P.
       </p>
 
       <div style={{ display: "flex", justifyContent: "center", marginBottom: 28 }}>
         {!authed && (
-          <Badge kind="amber" label="Sign in to /connect to use live pools — demo mode active"/>
+          <Badge kind="amber" label="Sign in at /connect to use live pools — demo mode active"/>
         )}
         {authed && !loading && !hasLive && (
           <Badge kind="amber" label="No loaded pools yet — demo mode active. Initialize one in /dashboard/pools."/>
@@ -70,7 +70,6 @@ export default function InferStep1() {
                     poolName: p.name,
                     model: p.model ?? "",
                     modelName: shortName(p.model ?? p.name),
-                    pricePerTokenUsdc: p.price_per_token_usdc ?? 0,
                     assignments: p.assignments ?? null,
                   })}
                   style={cardStyle(T, sel)}>
@@ -87,7 +86,6 @@ export default function InferStep1() {
                   </div>
                   <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 10 }}>
                     <RowMini k="Nodes" v={String(p.node_ids.length)}/>
-                    <RowMini k="Price" v={`${(p.price_per_token_usdc ?? 0).toFixed(4)} USDC/tok`}/>
                     <RowMini k="Status" v={p.loaded ? "ready" : "initialized"}/>
                   </div>
                   <div style={{ marginTop: 20, fontFamily: FONT_BODY, fontSize: 14, fontWeight: 500, color: sel ? T.primary : T.text2 }}>
@@ -114,15 +112,13 @@ export default function InferStep1() {
                 poolName: `${m.id}-pool-1`,
                 model: m.model,
                 modelName: m.name,
-                pricePerTokenUsdc: parseFloat(m.price) / 100,
               })}
               style={cardStyle(T, sel)}>
               <div style={{ fontFamily: FONT_DISPLAY, fontSize: 22, fontWeight: 600, color: T.text1 }}>{m.name}</div>
               <div style={{ fontFamily: FONT_BODY, fontSize: 14, color: T.text2, marginTop: 4 }}>{m.params}</div>
               <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 10 }}>
-                <RowMini k="Pools"   v={String(m.pools)}/>
                 <RowMini k="Latency" v={m.latency}/>
-                <RowMini k="Price"   v={`${m.price} USDCx`}/>
+                <RowMini k="Routing" v="local-first"/>
               </div>
               <div style={{ marginTop: 20, fontFamily: FONT_BODY, fontSize: 14, fontWeight: 500, color: sel ? T.primary : T.text2 }}>
                 {sel ? "✓ Selected" : "Select →"}

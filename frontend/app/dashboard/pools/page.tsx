@@ -7,7 +7,7 @@ import { useApiState } from "@/lib/use-api-state";
 import { pools as poolsApi, type Pool } from "@/lib/api";
 import { useBreakpoint } from "@/lib/use-breakpoint";
 
-const COLS = "1.4fr 1.2fr 0.7fr 0.5fr 0.7fr 0.7fr 1fr";
+const COLS = "1.4fr 1.2fr 0.7fr 0.5fr 0.7fr 1fr";
 
 function poolState(p: Pool): { label: string; kind: "primary" | "amber" | "offline" | "purple" } {
   if (p.loaded) return { label: "LOADED",      kind: "primary" };
@@ -30,7 +30,12 @@ export default function DashPools() {
     return <Card padding={32}>Sign in at <a href="/connect" style={{ color: T.primary }}>/connect</a> first.</Card>;
   }
   const pools = data?.pools ?? [];
-  const models = data?.models ?? {};
+  // /api/state may return models as a string[] (mesh) or a Record<name, layers>.
+  // Normalize to Record so the initialize dropdown works either way.
+  const rawModels = data?.models;
+  const models: Record<string, number> = Array.isArray(rawModels)
+    ? Object.fromEntries(rawModels.map((k) => [k, 0]))
+    : (rawModels ?? {});
   const nodes = data?.nodes ?? [];
 
   const create = async () => {
@@ -48,9 +53,9 @@ export default function DashPools() {
     }
   };
 
-  const doInitialize = async (p: Pool, model: string, price: number) => {
+  const doInitialize = async (p: Pool, model: string) => {
     setOpErr(null); setBusy(true);
-    try { await poolsApi.initialize(p.name, model, price); await refresh(); }
+    try { await poolsApi.initialize(p.name, model); await refresh(); }
     catch (e) { setOpErr((e as Error).message); }
     finally { setBusy(false); }
   };
@@ -110,7 +115,7 @@ export default function DashPools() {
             textTransform: "uppercase", letterSpacing: "0.04em",
           }}>
             <span>Pool</span><span>Model</span><span>State</span><span>Nodes</span>
-            <span>Price</span><span>Created</span>
+            <span>Created</span>
             <span style={{ textAlign: "right" }}>Actions</span>
           </div>
         )}
@@ -133,7 +138,6 @@ export default function DashPools() {
               </div>
               <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: T.text2, marginBottom: 8 }}>
                 {p.model ?? "—"} · {p.node_ids.length} node{p.node_ids.length !== 1 ? "s" : ""}
-                {p.price_per_token_usdc != null ? ` · ${p.price_per_token_usdc.toFixed(4)} USDC/tok` : ""}
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text3 }}>{created}</span>
@@ -153,7 +157,6 @@ export default function DashPools() {
               <span style={{ fontFamily: FONT_BODY, fontSize: 13, color: T.text2 }}>{p.model ?? "—"}</span>
               <Badge kind={st.kind} label={st.label}/>
               <span style={{ fontFamily: FONT_MONO, fontSize: 13, color: T.text2 }}>{p.node_ids.length}</span>
-              <span style={{ fontFamily: FONT_MONO, fontSize: 13, color: T.text2 }}>{p.price_per_token_usdc != null ? `${p.price_per_token_usdc.toFixed(4)} USDC` : "—"}</span>
               <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: T.text3 }}>{created}</span>
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}
                 onClick={(e) => e.stopPropagation()}>
@@ -190,7 +193,7 @@ function PoolDetail({
   models: Record<string, number>;
   availableNodes: { node_id: string; status: string; axl_peer_id: string | null }[];
   onClose: () => void;
-  onInitialize: (p: Pool, model: string, price: number) => void;
+  onInitialize: (p: Pool, model: string) => void;
   onAddNode: (p: Pool, nodeId: string) => void;
   onLoad: () => void;
   onUnload: () => void;
@@ -201,7 +204,6 @@ function PoolDetail({
   const isMobile = useBreakpoint();
   const modelKeys = Object.keys(models);
   const [model, setModel] = React.useState(pool.model ?? modelKeys[0] ?? "");
-  const [price, setPrice] = React.useState(pool.price_per_token_usdc ?? 0.0001);
   const [pickNode, setPickNode] = React.useState(availableNodes[0]?.node_id ?? "");
   const st = poolState(pool);
 
@@ -234,7 +236,6 @@ function PoolDetail({
           <RowKV k="Owner"   v={pool.owner_username}/>
           <RowKV k="Nodes"   v={pool.node_ids.join(", ") || "—"}/>
           <RowKV k="Model"   v={pool.model ?? "—"}/>
-          <RowKV k="Price"   v={pool.price_per_token_usdc != null ? `${pool.price_per_token_usdc.toFixed(6)} USDC/tok` : "—"}/>
           <RowKV k="Loaded"  v={pool.loaded ? "yes" : "no"}/>
 
           {pool.assignments && pool.assignments.length > 0 && (
@@ -274,11 +275,7 @@ function PoolDetail({
                   style={{ flex: 1, padding: "10px 12px", borderRadius: 8, border: `1px solid ${T.border}`, background: T.surface, fontFamily: FONT_BODY, fontSize: 14 }}>
                   {modelKeys.map((k) => <option key={k} value={k}>{k} ({models[k]} layers)</option>)}
                 </select>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <input type="number" step="0.0001" value={price} onChange={(e) => setPrice(parseFloat(e.target.value))}
-                    style={{ width: isMobile ? "100%" : 110, flex: isMobile ? 1 : undefined, padding: "10px 12px", borderRadius: 8, border: `1px solid ${T.border}`, background: T.surface, fontFamily: FONT_MONO, fontSize: 13 }}/>
-                  <Button kind="primary" disabled={busy} onClick={() => onInitialize(pool, model, price)}>Initialize</Button>
-                </div>
+                <Button kind="primary" disabled={busy} onClick={() => onInitialize(pool, model)}>Initialize</Button>
               </div>
             </div>
           )}

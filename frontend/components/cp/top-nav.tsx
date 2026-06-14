@@ -5,28 +5,18 @@ import Link from "next/link";
 import { useT, FONT_BODY, FONT_MONO } from "./theme";
 import { Logo } from "./logo";
 import { Badge, Button } from "./primitives";
-import { useWallet } from "@/lib/use-wallet";
 import { useBreakpoint } from "@/lib/use-breakpoint";
 
-export function TopNav({ active }: { active: "landing" | "dashboard" | "infer" | "pitch" | "wallet" }) {
+export function TopNav({ active }: { active: "landing" | "dashboard" | "infer" }) {
   const T = useT();
   const isMobile = useBreakpoint();
-  const { state: w, connect, busy } = useWallet();
   const [menuOpen, setMenuOpen] = React.useState(false);
 
   const items = [
     { id: "landing",   label: "Home",          path: "/" },
     { id: "dashboard", label: "Dashboard",     path: "/dashboard" },
     { id: "infer",     label: "Run inference", path: "/infer" },
-    { id: "wallet",    label: "Wallet",        path: "/wallet" },
-    { id: "pitch",     label: "Pitch",         path: "/pitch" },
   ] as const;
-
-  const short = w.address ? `${w.address.slice(0, 6)}…${w.address.slice(-4)}` : null;
-  const chainLabel = w.address
-    ? (w.rightChain ? "0G Galileo · live" : `wrong chain (${w.chainId ?? "?"})`)
-    : "0G Galileo · live";
-  const chainKind: "primary" | "amber" = w.address && !w.rightChain ? "amber" : "primary";
 
   React.useEffect(() => { setMenuOpen(false); }, [active]);
 
@@ -58,25 +48,13 @@ export function TopNav({ active }: { active: "landing" | "dashboard" | "infer" |
           </div>
         )}
 
-        {/* Desktop: wallet */}
+        {/* Desktop: mesh status + sign in */}
         {!isMobile && (
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <Badge kind={chainKind} label={chainLabel}/>
-            {short ? (
-              <Link href="/connect" style={{ textDecoration: "none" }}>
-                <Button kind="secondary" style={{ whiteSpace: "nowrap", fontFamily: FONT_MONO }}>
-                  {short}
-                </Button>
-              </Link>
-            ) : w.available ? (
-              <Button kind="secondary" disabled={busy} onClick={connect} style={{ whiteSpace: "nowrap" }}>
-                {busy ? "Connecting…" : "Connect wallet"}
-              </Button>
-            ) : (
-              <Link href="/connect" style={{ textDecoration: "none" }}>
-                <Button kind="secondary" style={{ whiteSpace: "nowrap" }}>Sign in</Button>
-              </Link>
-            )}
+            <Badge kind="primary" label="QVAC mesh · live"/>
+            <Link href="/connect" style={{ textDecoration: "none" }}>
+              <Button kind="secondary" style={{ whiteSpace: "nowrap" }}>Sign in</Button>
+            </Link>
           </div>
         )}
 
@@ -122,20 +100,10 @@ export function TopNav({ active }: { active: "landing" | "dashboard" | "infer" |
               >{i.label}</Link>
             ))}
             <div style={{ padding: "14px 20px", borderTop: `1px solid ${T.border}`, marginTop: 4, display: "flex", flexDirection: "column", gap: 10 }}>
-              <Badge kind={chainKind} label={chainLabel}/>
-              {short ? (
-                <Link href="/connect" onClick={() => setMenuOpen(false)} style={{ textDecoration: "none" }}>
-                  <Button kind="secondary" full style={{ fontFamily: FONT_MONO }}>{short}</Button>
-                </Link>
-              ) : w.available ? (
-                <Button kind="secondary" full disabled={busy} onClick={() => { connect(); setMenuOpen(false); }}>
-                  {busy ? "Connecting…" : "Connect wallet"}
-                </Button>
-              ) : (
-                <Link href="/connect" onClick={() => setMenuOpen(false)} style={{ textDecoration: "none" }}>
-                  <Button kind="secondary" full>Sign in</Button>
-                </Link>
-              )}
+              <Badge kind="primary" label="QVAC mesh · live"/>
+              <Link href="/connect" onClick={() => setMenuOpen(false)} style={{ textDecoration: "none" }}>
+                <Button kind="secondary" full>Sign in</Button>
+              </Link>
             </div>
           </div>
         </>
@@ -160,7 +128,7 @@ export function Footer() {
     }}>
       <Logo size={22}/>
       <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: T.text3 }}>
-        © 2026 ComputePool · 0G Galileo · v0.4.2
+        © 2026 ComputePool · QVAC delegation mesh · v0.5.0
       </div>
     </footer>
   );

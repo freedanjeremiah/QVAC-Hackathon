@@ -1,5 +1,5 @@
-// localStorage-backed job history. Drives /dashboard/jobs and /payments,
-// and persists each completed inference so the user can browse it later.
+// localStorage-backed job history. Drives /dashboard/jobs and persists each
+// completed inference (local or delegated) so the user can browse it later.
 
 export type JobRecord = {
   request_id: string;
@@ -9,10 +9,10 @@ export type JobRecord = {
   status: "complete" | "error";
   tokens?: number;
   duration_s?: number;
-  cost_usdc?: number;
+  tokens_per_sec?: number;
+  /** Routing decision: "local" or "delegate". */
+  target?: string;
   output?: string;
-  payer?: string;
-  settle_tx?: string;
   error?: string;
   ts: number; // ms epoch when it finished
 };
@@ -43,20 +43,6 @@ export function saveJob(j: JobRecord): void {
 export function clearJobs(): void {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(KEY);
-}
-
-export function totalsByWindow(jobs: JobRecord[]) {
-  const now = Date.now();
-  const day = 24 * 60 * 60 * 1000;
-  const sum = (since: number) =>
-    jobs.filter((j) => j.ts >= since && j.cost_usdc != null)
-        .reduce((a, j) => a + (j.cost_usdc ?? 0), 0);
-  return {
-    today: sum(now - day),
-    week: sum(now - 7 * day),
-    month: sum(now - 30 * day),
-    all: sum(0),
-  };
 }
 
 export function ago(ts: number): string {

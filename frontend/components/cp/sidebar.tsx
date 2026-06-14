@@ -2,20 +2,17 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useT, FONT_BODY, FONT_MONO } from "./theme";
+import { useT, FONT_BODY } from "./theme";
 import { Logo } from "./logo";
-import { Badge, Button } from "./primitives";
-import { useWallet } from "@/lib/use-wallet";
 import { useBreakpoint } from "@/lib/use-breakpoint";
 
 type Item = { id: string; label: string; icon: string; path: string };
 
 const ITEMS: Item[] = [
-  { id: "/",         label: "Overview",  icon: "◇", path: "/dashboard" },
-  { id: "/pools",    label: "Pools",     icon: "⬡", path: "/dashboard/pools" },
-  { id: "/nodes",    label: "Nodes",     icon: "●", path: "/dashboard/nodes" },
-  { id: "/jobs",     label: "Jobs",      icon: "▤", path: "/dashboard/jobs" },
-  { id: "/payments", label: "Payments",  icon: "⤳", path: "/dashboard/payments" },
+  { id: "/",       label: "Overview", icon: "◇", path: "/dashboard" },
+  { id: "/pools",  label: "Pools",    icon: "⬡", path: "/dashboard/pools" },
+  { id: "/nodes",  label: "Devices",  icon: "●", path: "/dashboard/nodes" },
+  { id: "/jobs",   label: "Jobs",     icon: "▤", path: "/dashboard/jobs" },
 ];
 
 export function Sidebar({ active, open, onClose }: {
@@ -77,39 +74,26 @@ export function Sidebar({ active, open, onClose }: {
           })}
         </nav>
         <div style={{ flex: 1 }}/>
-        <SidebarWalletFooter/>
+        <SidebarMeshFooter/>
       </aside>
     </>
   );
 }
 
-function SidebarWalletFooter() {
+function SidebarMeshFooter() {
   const T = useT();
-  const { state: w, connect, disconnect, busy } = useWallet();
-  const short = w.address ? `${w.address.slice(0, 6)}…${w.address.slice(-4)}` : null;
-  const chainKind: "primary" | "amber" = w.address && !w.rightChain ? "amber" : "primary";
-  const chainLabel = w.address && !w.rightChain ? `chain ${w.chainId ?? "?"}` : "0G Galileo · live";
   return (
     <div style={{ padding: "16px 20px", borderTop: `1px solid ${T.border}` }}>
-      <Badge kind={chainKind} label={chainLabel} style={{ marginBottom: 10 }}/>
-      {short ? (
-        <>
-          <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: T.text2 }}>{short}</div>
-          <div onClick={disconnect}
-            style={{ marginTop: 8, fontFamily: FONT_BODY, fontSize: 12, color: T.text3, cursor: "pointer" }}>
-            Disconnect
-          </div>
-        </>
-      ) : w.available ? (
-        <Button kind="secondary" full disabled={busy} onClick={connect}
-          style={{ padding: "8px 12px", fontSize: 13 }}>
-          {busy ? "Connecting…" : "Connect wallet"}
-        </Button>
-      ) : (
-        <Link href="/connect" style={{ textDecoration: "none" }}>
-          <div style={{ fontFamily: FONT_BODY, fontSize: 12, color: T.text2 }}>No wallet detected</div>
-        </Link>
-      )}
+      <div style={{
+        display: "inline-flex", alignItems: "center", gap: 6,
+        fontFamily: FONT_BODY, fontSize: 12, color: T.primary,
+      }}>
+        <span style={{
+          width: 6, height: 6, borderRadius: 3, background: T.primary,
+          animation: "cp-pulse 1.6s ease-in-out infinite",
+        }}/>
+        QVAC mesh · local-first
+      </div>
     </div>
   );
 }

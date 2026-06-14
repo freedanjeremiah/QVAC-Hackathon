@@ -3,8 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useT, FONT_DISPLAY, FONT_BODY, FONT_MONO } from "@/components/cp/theme";
-import { Badge, Button, Card, FlowLine, Ticker } from "@/components/cp/primitives";
-import { NodeRow } from "@/components/cp/dashboard-bits";
+import { Badge, Button, Card, FlowLine } from "@/components/cp/primitives";
 import { useInferState } from "@/lib/use-infer-state";
 import { streamInfer } from "@/lib/infer-stream";
 import { loadAuth } from "@/lib/auth-store";
@@ -23,12 +22,13 @@ export default function InferStep4() {
   const router = useRouter();
   const { state, setState } = useInferState();
 
-  const live = state.mode === "live" && !!state.xPayment;
+  const live = state.mode === "live";
   const [output, setOutput] = React.useState("");
   const [tokens, setTokens] = React.useState(0);
-  const [breached, setBreached] = React.useState(false);
+  const [tps, setTps] = React.useState<number | null>(null);
+  const [target, setTarget] = React.useState<string | null>(null);
   const [tickN, setTickN] = React.useState(0);
-  const [phase, setPhase] = React.useState<"connecting" | "streaming" | "settling" | "done" | "error">("connecting");
+  const [phase, setPhase] = React.useState<"connecting" | "streaming" | "done" | "error">("connecting");
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -41,36 +41,30 @@ export default function InferStep4() {
     if (live) return;
     let chars = 0;
     setPhase("streaming");
+    setTarget("local");
     const id = setInterval(() => {
       chars = Math.min(chars + 8, DEMO_TEXT.length);
       setOutput(DEMO_TEXT.slice(0, chars));
       if (chars >= DEMO_TEXT.length) clearInterval(id);
     }, 60);
-    const breachTimer = setTimeout(() => setBreached(true), 7000);
     const finishTimer = setTimeout(() => {
-      setState((s) => ({ ...s, output: DEMO_TEXT, breached: true, durationMs: 9000, tokens: 60, costUsdc: 0 }));
+      setState((s) => ({ ...s, output: DEMO_TEXT, durationMs: 9000, tokens: 60, target: "local" }));
       setPhase("done");
       router.push("/infer/result");
-    }, 11000);
+    }, 9000);
     return () => {
       clearInterval(id);
-      clearTimeout(breachTimer);
       clearTimeout(finishTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live]);
 
   // ── Live branch ─────────────────────────────────────────────
-  // Canonical async-effect pattern: per-effect AbortController; cleanup
-  // signals abort. A `cancelled` closure prevents stale setState from a
-  // pre-strict-mode-cleanup invocation overwriting the live one. React 19
-  // dev strict mode mounts effects twice with a cleanup between — the first
-  // run is aborted before fetch headers return; the second run owns the UI.
   React.useEffect(() => {
     if (!live) return;
     const auth = loadAuth();
-    if (!auth || !state.xPayment) {
-      setErrorMsg("missing auth or signed payment — go back to /infer/review");
+    if (!auth) {
+      setErrorMsg("missing auth — sign in at /connect");
       setPhase("error");
       return;
     }
@@ -83,8 +77,8 @@ export default function InferStep4() {
       try {
         let acc = "";
         let tk = 0;
-        let cost = 0;
-        let settleTx: string | undefined;
+        let perSec: number | null = null;
+        let tgt: string | null = null;
         let requestId = "";
         for await (const ev of streamInfer({
           poolName: state.poolName,
@@ -92,7 +86,6 @@ export default function InferStep4() {
           maxTokens: state.maxTokens,
           temperature: 0,
           apiKey: auth.apiKey,
-          xPayment: state.xPayment!,
           signal: ac.signal,
         })) {
           if (cancelled) return;
@@ -105,13 +98,13 @@ export default function InferStep4() {
           } else if (ev.event === "done") {
             acc = ev.text || acc;
             tk = ev.tokens ?? tk;
-            cost = ev.cost_usdc ?? 0;
+            perSec = ev.tokens_per_sec ?? perSec;
+            tgt = ev.target ?? tgt;
             requestId = ev.request_id || requestId;
             setOutput(acc);
             setTokens(tk);
-            setPhase("settling");
-          } else if (ev.event === "settle") {
-            settleTx = ev.transaction;
+            setTps(perSec);
+            if (tgt) setTarget(tgt);
             setPhase("done");
           } else if (ev.event === "error") {
             setErrorMsg(ev.error);
@@ -128,27 +121,20 @@ export default function InferStep4() {
           status: "complete",
           tokens: tk,
           duration_s: durMs / 1000,
-          cost_usdc: cost,
+          tokens_per_sec: perSec ?? undefined,
+          target: tgt ?? undefined,
           output: acc,
-          payer: state.payer ?? undefined,
-          settle_tx: settleTx,
           ts: Date.now(),
         });
         setState((s) => ({
-          ...s, output: acc, tokens: tk, costUsdc: cost,
-          durationMs: durMs, settleTx, breached: false,
+          ...s, output: acc, tokens: tk, durationMs: durMs, target: tgt,
         }));
-        // tiny delay so user sees "settled" tick before navigating
         setTimeout(() => {
           if (!cancelled) router.push("/infer/result");
-        }, 600);
+        }, 500);
       } catch (e) {
         const name = (e as Error).name;
-        if (cancelled || name === "AbortError" || name === "TypeError") {
-          // TypeError covers "Failed to fetch" when the abort kicks in
-          // during connection setup — still benign.
-          return;
-        }
+        if (cancelled || name === "AbortError" || name === "TypeError") return;
         setErrorMsg((e as Error).message);
         setPhase("error");
         saveJob({
@@ -169,21 +155,14 @@ export default function InferStep4() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live]);
 
-  const elapsed = (tickN * 16) / 1000;
-  const aBal = Math.min(elapsed * 0.0042, 0.082);
-  const bBal = breached ? 0.041 : Math.min(elapsed * 0.0042, 0.041);
-  const liveCost = (tokens * state.pricePerTokenUsdc) || 0;
-  const totalSpent = live ? liveCost : aBal + bBal;
-  const totalBudget = state.budget || 0.5;
-  const cap = state.maxTokens * state.pricePerTokenUsdc;
+  const isDelegate = target === "delegate";
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 20 }}>
-      <Card padding={32} style={{ minHeight: 680 }}>
+      <Card padding={32} style={{ minHeight: 560 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontFamily: FONT_DISPLAY, fontSize: 13, fontWeight: 500, color: T.text2, textTransform: "uppercase", letterSpacing: "0.04em" }}>Output</span>
-          <Badge kind={phase === "error" ? "red" : phase === "done" ? "purple" : "primary"}
-                 label={phaseLabel(phase, live)}/>
+          <Badge kind={phase === "error" ? "red" : phase === "done" ? "purple" : "primary"} label={phaseLabel(phase)}/>
         </div>
         <div style={{ marginTop: 20, fontFamily: FONT_MONO, fontSize: 15, color: T.text1, lineHeight: 1.65, whiteSpace: "pre-wrap" }}>
           {output}
@@ -204,73 +183,40 @@ export default function InferStep4() {
 
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
         <Card padding={0} style={{ overflow: "hidden" }}>
-          <div style={{ padding: "14px 22px", borderBottom: `1px solid ${T.border}` }}>
-            <span style={{ fontFamily: FONT_DISPLAY, fontSize: 13, fontWeight: 500, color: T.text2, textTransform: "uppercase", letterSpacing: "0.04em" }}>Network activity</span>
+          <div style={{ padding: "14px 22px", borderBottom: `1px solid ${T.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontFamily: FONT_DISPLAY, fontSize: 13, fontWeight: 500, color: T.text2, textTransform: "uppercase", letterSpacing: "0.04em" }}>Routing</span>
+            <Badge kind={isDelegate ? "purple" : "primary"} label={target ?? "deciding…"}/>
           </div>
-          <svg width="100%" viewBox="0 0 380 220" style={{ display: "block" }}>
+          <svg width="100%" viewBox="0 0 380 180" style={{ display: "block" }}>
             <defs>
               <pattern id="cp-grid-mini" width="20" height="20" patternUnits="userSpaceOnUse">
                 <path d="M 20 0 L 0 0 0 20" fill="none" stroke={T.border} strokeWidth="0.5" opacity="0.5"/>
               </pattern>
             </defs>
-            <rect width="380" height="220" fill="url(#cp-grid-mini)"/>
-            <FlowLine d={`M 290 110 Q 190 65, 90 65`}/>
-            <FlowLine d={`M 290 110 Q 190 155, 90 155`} frozen={breached}/>
-            <circle cx={290} cy={110} r="18" fill={T.text1}/>
-            <text x={290} y={144} textAnchor="middle" fontFamily={FONT_BODY} fontSize="11" fill={T.text2}>orchestrator</text>
-
-            <circle cx={90} cy={65} r={16 + 2 * Math.sin(tickN * 0.1)} fill={T.primaryLight} opacity="0.6"/>
-            <circle cx={90} cy={65} r="13" fill={T.primary}/>
-            <text x={90} y={43} textAnchor="middle" fontFamily={FONT_BODY} fontSize="11" fontWeight="500" fill={T.text1}>node-a</text>
-            <text x={90} y={95} textAnchor="middle" fontFamily={FONT_MONO} fontSize="9" fill={T.text3}>L0–17</text>
-
-            {!breached && <circle cx={90} cy={155} r={16 + 2 * Math.sin(tickN * 0.1 + 1)} fill={T.primaryLight} opacity="0.6"/>}
-            <circle cx={90} cy={155} r="13" fill={breached ? T.red : T.primary} style={{ transition: "fill 400ms ease" }}/>
-            <text x={90} y={133} textAnchor="middle" fontFamily={FONT_BODY} fontSize="11" fontWeight="500"
-              fill={breached ? T.red : T.text1} style={{ transition: "fill 400ms ease" }}>node-b</text>
-            <text x={90} y={185} textAnchor="middle" fontFamily={FONT_MONO} fontSize="9" fill={T.text3}>L18–35</text>
-
+            <rect width="380" height="180" fill="url(#cp-grid-mini)"/>
+            <FlowLine d={`M 300 90 Q 200 90, 90 90`}/>
+            <circle cx={300} cy={90} r="18" fill={T.text1}/>
+            <text x={300} y={124} textAnchor="middle" fontFamily={FONT_BODY} fontSize="11" fill={T.text2}>orchestrator</text>
+            <circle cx={90} cy={90} r={16 + 2 * Math.sin(tickN * 0.1)} fill={isDelegate ? T.purpleLight : T.primaryLight} opacity="0.6"/>
+            <circle cx={90} cy={90} r="13" fill={isDelegate ? T.purple : T.primary}/>
+            <text x={90} y={68} textAnchor="middle" fontFamily={FONT_BODY} fontSize="11" fontWeight="500" fill={T.text1}>{isDelegate ? "peer" : "local"}</text>
+            <text x={90} y={120} textAnchor="middle" fontFamily={FONT_MONO} fontSize="9" fill={T.text3}>{state.poolName}</text>
             {[0, 1, 2].map((i) => {
-              const ph = ((tickN * 0.012 + i * 0.33) % 1);
-              const x = 290 + (90 - 290) * ph;
-              const y = 110 + (65 - 110) * ph;
-              return <circle key={"pa" + i} cx={x} cy={y} r="2.5" fill={T.primary} opacity={1 - ph * 0.5}/>;
-            })}
-            {!breached && [0, 1, 2].map((i) => {
-              const ph = ((tickN * 0.012 + i * 0.33 + 0.5) % 1);
-              const x = 290 + (90 - 290) * ph;
-              const y = 110 + (155 - 110) * ph;
-              return <circle key={"pb" + i} cx={x} cy={y} r="2.5" fill={T.primary} opacity={1 - ph * 0.5}/>;
+              const php = ((tickN * 0.012 + i * 0.33) % 1);
+              const x = 300 + (90 - 300) * php;
+              return <circle key={"p" + i} cx={x} cy={90} r="2.5" fill={isDelegate ? T.purple : T.primary} opacity={1 - php * 0.5}/>;
             })}
           </svg>
         </Card>
 
         <Card padding={24}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-            <span style={{ fontFamily: FONT_DISPLAY, fontSize: 13, fontWeight: 500, color: T.text2, textTransform: "uppercase", letterSpacing: "0.04em" }}>Payment stream</span>
-            <Badge kind="primary" label={live ? `${tokens} tok` : "live"}/>
-          </div>
-          <NodeRow id="node-a" hex="0xaaa…1234" rate={`+${live ? (liveCost / 2).toFixed(4) : aBal.toFixed(4)}`} frozen={false}/>
+          <div style={{ fontFamily: FONT_DISPLAY, fontSize: 13, fontWeight: 500, color: T.text2, textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 16 }}>Metrics</div>
+          <Metric k="Tokens" v={String(tokens)}/>
           <div style={{ height: 8 }}/>
-          <NodeRow id="node-b" hex="0xbbb…5678" rate={breached ? "—" : `+${live ? (liveCost / 2).toFixed(4) : bBal.toFixed(4)}`} frozen={breached}/>
-          {breached && (
-            <div style={{ marginTop: 12, padding: "10px 14px", background: T.redLight, borderLeft: `3px solid ${T.red}`, borderRadius: 6, fontFamily: FONT_BODY, fontSize: 13, color: T.red }}>
-              node-b unresponsive — slashed by KeeperHub.
-            </div>
-          )}
-          <div style={{ marginTop: 18, paddingTop: 14, borderTop: `1px solid ${T.border}` }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-              <span style={{ fontFamily: FONT_BODY, fontSize: 13, color: T.text2, whiteSpace: "nowrap" }}>Total</span>
-              <span style={{ fontFamily: FONT_MONO, fontSize: 20, fontWeight: 500, color: T.text1, whiteSpace: "nowrap" }}>
-                <Ticker value={totalSpent} decimals={4}/>{" "}
-                <span style={{ color: T.text3, fontSize: 12 }}>/ {(live ? cap : totalBudget).toFixed(2)}</span>
-              </span>
-            </div>
-            <div style={{ marginTop: 10, height: 5, background: T.border, borderRadius: 3, overflow: "hidden" }}>
-              <div style={{ height: "100%", width: `${Math.min((totalSpent / (live ? cap : totalBudget)) * 100, 100)}%`, background: T.primary, transition: "width 200ms linear" }}/>
-            </div>
-          </div>
-          <Button kind="destructive" full style={{ marginTop: 16 }} onClick={() => router.push("/infer")}>
+          <Metric k="Throughput" v={tps != null ? `${tps.toFixed(1)} tok/s` : "—"}/>
+          <div style={{ height: 8 }}/>
+          <Metric k="Decision" v={target ?? "deciding…"}/>
+          <Button kind="destructive" full style={{ marginTop: 18 }} onClick={() => router.push("/infer")}>
             Cancel inference
           </Button>
         </Card>
@@ -279,13 +225,21 @@ export default function InferStep4() {
   );
 }
 
-function phaseLabel(phase: string, live: boolean): string {
-  if (!live) return "demo streaming";
+function Metric({ k, v }: { k: string; v: string }) {
+  const T = useT();
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+      <span style={{ fontFamily: FONT_BODY, fontSize: 13, color: T.text2 }}>{k}</span>
+      <span style={{ fontFamily: FONT_MONO, fontSize: 16, fontWeight: 500, color: T.text1 }}>{v}</span>
+    </div>
+  );
+}
+
+function phaseLabel(phase: string): string {
   return ({
     connecting: "connecting",
     streaming:  "streaming",
-    settling:   "settling on-chain",
-    done:       "settled",
+    done:       "done",
     error:      "error",
   } as Record<string, string>)[phase] ?? phase;
 }

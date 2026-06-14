@@ -6,8 +6,7 @@ import { Badge, Button, Card } from "@/components/cp/primitives";
 import { listJobs, ago, clearJobs, type JobRecord } from "@/lib/job-history";
 import { useBreakpoint } from "@/lib/use-breakpoint";
 
-const COLS = "1.4fr 1.2fr 1fr 0.7fr 0.7fr 0.7fr 0.7fr 0.8fr";
-const EXPLORER = "https://chainscan-galileo.0g.ai/tx/";
+const COLS = "1.4fr 1.2fr 1fr 0.7fr 0.7fr 0.7fr 0.8fr";
 
 export default function DashJobs() {
   const T = useT();
@@ -50,7 +49,7 @@ export default function DashJobs() {
             textTransform: "uppercase", letterSpacing: "0.04em",
           }}>
             <span>Job</span><span>Model</span><span>Pool</span><span>Duration</span>
-            <span>Cost</span><span>Tokens</span><span>Status</span><span>Time</span>
+            <span>Tokens</span><span>Routing</span><span>Time</span>
           </div>
         )}
 
@@ -68,7 +67,7 @@ export default function DashJobs() {
               </div>
               <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: T.text2, marginBottom: 4 }}>
                 {j.pool} · {j.tokens ?? "—"} tok
-                {j.cost_usdc != null ? ` · ${j.cost_usdc.toFixed(4)} USDC` : ""}
+                {j.target ? ` · ${j.target}` : ""}
                 {j.duration_s != null ? ` · ${j.duration_s.toFixed(1)}s` : ""}
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", fontFamily: FONT_MONO, fontSize: 11, color: T.text3 }}>
@@ -90,11 +89,8 @@ export default function DashJobs() {
               <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: T.text2 }}>
                 {j.duration_s != null ? `${j.duration_s.toFixed(1)}s` : "—"}
               </span>
-              <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: T.text1 }}>
-                {j.cost_usdc != null ? j.cost_usdc.toFixed(4) : "—"}
-              </span>
               <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: T.text2 }}>{j.tokens ?? "—"}</span>
-              <Badge kind={j.status === "complete" ? "primary" : "red"} label={j.status}/>
+              <Badge kind={j.target === "delegate" ? "purple" : "primary"} label={j.target ?? (j.status === "complete" ? "local" : j.status)}/>
               <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text3 }}>{ago(j.ts)}</span>
             </div>
           )
@@ -144,15 +140,11 @@ function JobDetail({ j, onClose }: { j: JobRecord; onClose: () => void }) {
           {j.output && <Section title="Output"><Pre>{j.output}</Pre></Section>}
           {j.error && <Section title="Error"><Pre>{j.error}</Pre></Section>}
           <Section title="Metadata">
-            <Row k="status"   v={j.status}/>
-            <Row k="duration" v={j.duration_s != null ? `${j.duration_s.toFixed(2)} s` : "—"}/>
-            <Row k="tokens"   v={String(j.tokens ?? "—")}/>
-            <Row k="cost"     v={j.cost_usdc != null ? `${j.cost_usdc.toFixed(6)} USDC` : "—"}/>
-            <Row k="payer"    v={j.payer ?? "—"}/>
-            <Row k="settle_tx" v={j.settle_tx
-              ? `${j.settle_tx.slice(0, 10)}…${j.settle_tx.slice(-8)}`
-              : "—"}
-              link={j.settle_tx ? EXPLORER + j.settle_tx : undefined}/>
+            <Row k="status"     v={j.status}/>
+            <Row k="duration"   v={j.duration_s != null ? `${j.duration_s.toFixed(2)} s` : "—"}/>
+            <Row k="tokens"     v={String(j.tokens ?? "—")}/>
+            <Row k="tokens/sec" v={j.tokens_per_sec != null ? j.tokens_per_sec.toFixed(2) : "—"}/>
+            <Row k="routing"    v={j.target ?? "—"}/>
           </Section>
         </div>
       </div>

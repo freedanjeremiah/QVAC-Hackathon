@@ -49,15 +49,11 @@ export type Pool = {
   owner_username: string;
   node_ids: string[];
   model: string | null;
-  price_per_token_usdc: number | null;
-  currency: "USDC";
   initialized: boolean;
   loaded: boolean;
   assignments: { node_id: string; role: "entry" | "exit"; layers: [number, number] }[] | null;
   created_at: string | null;
   updated_at: string | null;
-  inft_token_id: number | null;
-  inft_metadata_uri: string | null;
 };
 
 export type Node = {
@@ -81,8 +77,6 @@ export type InferResponse = {
   tokens: number | null;
   elapsed_s: number | null;
   tokens_per_sec: number | null;
-  cost_usdc: number;
-  currency: "USDC";
   pool: string;
   entry_node: string;
   exit_node: string;
@@ -90,11 +84,33 @@ export type InferResponse = {
   timings: Record<string, unknown> | null;
 };
 
+/**
+ * One entry from the orchestrator audit ring (``/api/state`` → ``events``).
+ * Routing decisions and per-request performance both flow through here.
+ */
+export type AuditEvent = {
+  event: string;                 // "inference" | "route" | …
+  request_id?: string;
+  pool?: string | null;
+  target?: "local" | "delegate" | string | null;
+  reason?: string | null;
+  tokens_in?: number | null;
+  tokens_out?: number | null;
+  ttft_ms?: number | null;
+  tokens_per_sec?: number | null;
+  ts?: string;
+  [k: string]: unknown;
+};
+
 export type ApiState = {
   user: { username: string };
   nodes: Node[];
   pools: Pool[];
-  models: Record<string, number>;
+  /** nodes + pools, surfaced by the orchestrator as the mesh device list. */
+  devices?: (Node | Pool)[];
+  /** Audit ring: routing decisions + per-request metrics, newest last. */
+  events?: AuditEvent[];
+  models: Record<string, number> | string[];
 };
 
 // ── Auth ──────────────────────────────────────────────────────────────────
@@ -143,11 +159,11 @@ export const pools = {
     }),
   removeNode: (name: string, nodeId: string) =>
     req<Pool>(`/pools/${name}/nodes/${nodeId}`, { method: "DELETE", headers: h() }),
-  initialize: (name: string, model: string, pricePerTokenUsdc: number) =>
+  initialize: (name: string, model: string) =>
     req<Pool>(`/pools/${name}/initialize`, {
       method: "POST",
       headers: h(),
-      body: JSON.stringify({ model, price_per_token_usdc: pricePerTokenUsdc, currency: "USDC" }),
+      body: JSON.stringify({ model }),
     }),
   load: (name: string) =>
     req<unknown>(`/pools/${name}/load`, { method: "POST", headers: h() }),
@@ -158,11 +174,10 @@ export const pools = {
     prompt: string,
     maxTokens: number,
     temperature: number,
-    extraHeaders: Record<string, string> = {},
   ) =>
     req<InferResponse>(`/pools/${name}/infer`, {
       method: "POST",
-      headers: { ...(h() as Record<string, string>), ...extraHeaders },
+      headers: h(),
       body: JSON.stringify({ prompt, max_tokens: maxTokens, temperature }),
     }),
 };
@@ -175,55 +190,4 @@ export const state = {
 
 export const models = {
   list: () => req<Record<string, number>>("/api/models", { headers: h(false) }),
-};
-
-// ── Testnet faucet ─────────────────────────────────────────────────────────
-//
-// Auto-funds the connected wallet with mock USDC so a 402 x402 challenge can
-// resolve without the user manually chasing a faucet bot. The orchestrator
-// always returns HTTP 200 — read `ok` to branch on success/failure so we
-// don't trigger ApiError's reject path inside the inference flow.
-
-export type FaucetMintResult = {
-  ok: boolean;
-  wallet?: string;
-  tx_hash?: string;
-  amount_minted_usdc?: number;
-  amount_minted_micro?: string;
-  asset?: string;
-  chain_id?: number;
-  explorer?: string;
-  deduped?: boolean;
-  error?: string;
-};
-
-export type FaucetBalanceResult = {
-  ok: boolean;
-  wallet?: string;
-  balance_micro?: string;
-  balance_usdc?: number;
-  asset?: string;
-  chain_id?: number;
-  error?: string;
-};
-
-export const faucet = {
-  mintUsdc: async (wallet: string, amount?: number): Promise<FaucetMintResult> => {
-    const res = await fetch(`${BASE}/faucet/usdc-mint`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(amount === undefined ? { wallet } : { wallet, amount }),
-    });
-    if (!res.ok) {
-      // Treat any non-2xx as a soft failure; never throw inside the infer flow.
-      return { ok: false, error: `faucet HTTP ${res.status}` };
-    }
-    return (await res.json()) as FaucetMintResult;
-  },
-  usdcBalance: async (wallet: string): Promise<FaucetBalanceResult> => {
-    const url = `${BASE}/faucet/usdc-balance?wallet=${encodeURIComponent(wallet)}`;
-    const res = await fetch(url, { method: "GET" });
-    if (!res.ok) return { ok: false, error: `faucet HTTP ${res.status}` };
-    return (await res.json()) as FaucetBalanceResult;
-  },
 };
