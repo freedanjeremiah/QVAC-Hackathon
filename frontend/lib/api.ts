@@ -60,8 +60,8 @@ export type Node = {
   node_id: string;
   owner_username: string;
   ip_address: string | null;
-  axl_peer_id: string | null;
-  axl_ipv6: string | null;
+  peer_id: string | null;
+  peer_addr: string | null;
   worker_url: string | null;
   pool_name: string | null;
   registered_at: string | null;

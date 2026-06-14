@@ -1,4 +1,5 @@
-// QVAC P2P delegated inference — replaces the old AXL layer-shard transport.
+// QVAC P2P delegated inference — peer-to-peer offload of a job to a provider
+// worker on another device, with optional fallback to local inference.
 //
 // This module wraps QVAC's real peer-to-peer delegation primitives, discovered
 // by reading the installed @qvac/sdk@0.12.2 typings and the package's own

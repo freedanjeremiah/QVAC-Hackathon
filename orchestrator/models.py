@@ -80,8 +80,8 @@ class MeResponse(BaseModel):
 
 class NodeRegisterRequest(BaseModel):
     node_id: str
-    axl_peer_id: str
-    axl_ipv6: str
+    peer_id: str
+    peer_addr: str
     ip_address: str
     worker_url: str
 
@@ -92,11 +92,11 @@ class NodeRegisterRequest(BaseModel):
             raise ValueError("node_id must be 1-64 chars, [A-Za-z0-9_.-]")
         return v
 
-    @field_validator("axl_peer_id")
+    @field_validator("peer_id")
     @classmethod
     def _v_peer(cls, v: str) -> str:
         if not PEERID_RE.match(v):
-            raise ValueError("axl_peer_id must be 64 hex chars")
+            raise ValueError("peer_id must be 64 hex chars")
         return v
 
     @field_validator("worker_url")
@@ -114,8 +114,8 @@ class Node(BaseModel):
     node_id: str
     owner_username: str
     ip_address: Optional[str] = None
-    axl_peer_id: Optional[str] = None
-    axl_ipv6: Optional[str] = None
+    peer_id: Optional[str] = None
+    peer_addr: Optional[str] = None
     worker_url: Optional[str] = None
     pool_name: Optional[str] = None
     registered_at: Optional[datetime] = None
@@ -185,8 +185,8 @@ def node_to_response(doc: dict) -> dict:
         "node_id": doc.get("node_id"),
         "owner_username": doc.get("owner_username"),
         "ip_address": doc.get("ip_address"),
-        "axl_peer_id": doc.get("axl_peer_id"),
-        "axl_ipv6": doc.get("axl_ipv6"),
+        "peer_id": doc.get("peer_id"),
+        "peer_addr": doc.get("peer_addr"),
         "worker_url": doc.get("worker_url"),
         "pool_name": doc.get("pool_name"),
         "registered_at": doc.get("registered_at"),

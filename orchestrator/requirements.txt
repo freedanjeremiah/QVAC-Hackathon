@@ -1,12 +1,15 @@
-fastapi==0.115.0
-uvicorn[standard]==0.30.6
-httpx==0.27.2
-pydantic==2.9.2
-jinja2==3.1.4
-motor==3.6.0
-bcrypt==4.2.0
-email-validator==2.2.0
-pydantic-settings==2.5.2
-pytest==8.3.3
-pytest-asyncio==0.24.0
-pytest-httpx==0.32.0
+# QVAC mesh orchestrator (control plane only — no inference, no chain).
+# Loose minimums so this installs from prebuilt wheels on Python 3.11–3.14.
+fastapi>=0.115
+uvicorn[standard]>=0.30
+motor>=3.6
+pymongo>=4.9
+pydantic>=2.9
+pydantic-settings>=2.5
+httpx>=0.27
+bcrypt>=4.2
+python-multipart>=0.0.9
+
+# Tests
+pytest>=8
+pytest-asyncio>=0.24

@@ -2,119 +2,119 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## What this is
+
+A **QVAC edge-AI P2P delegation mesh** for the QVAC Hackathon (track: General
+Purpose devices). Many devices, one private AI. There is **no blockchain** and
+**no cloud AI API** — all inference, RAG, and multimodal vision run locally
+through the QVAC SDK (`@qvac/sdk`), and any device can delegate a job to a peer
+over QVAC's P2P delegated inference with automatic local fallback.
+
 ## Commands
 
-### Backend (orchestrator / worker)
+### Worker (Node / TypeScript — the only component that runs inference)
 
 ```sh
-# Run orchestrator locally (requires MongoDB)
-cd orchestrator && pip install -r requirements.txt
-uvicorn orchestrator.app:app --host 0.0.0.0 --port 8000 --reload
-
-# Run a worker locally
-cd worker && pip install -r requirements.txt
-NODE_ID=node-a WORKER_URL=http://localhost:7000 ORCHESTRATOR_URL=http://localhost:8000 \
-  OWNER_API_KEY=<key> PEER_HOST=<other-host> uvicorn worker.app:app --host 0.0.0.0 --port 7000
+cd worker
+npm install
+NODE_KIND=provider npm start     # serves its model to peers over QVAC P2P
+NODE_KIND=consumer npm start     # delegates to a provider, falls back to local
+npx tsc --noEmit                 # typecheck
+npx vitest run                   # tests
 ```
 
-### Docker (primary dev workflow)
+First run downloads a small model to `~/.qvac/models`. The worker listens on
+`:7000` with `POST /generate` (SSE) and `GET /info`.
+
+### Orchestrator (Python / FastAPI — control plane, no inference)
 
 ```sh
-make build       # build dis-com:latest (multi-stage: Go/AXL + Python/app)
-make up          # start orchestrator + node-a + node-b
-make logs        # tail all logs
-make logs-a      # tail node-a only
-make ps          # check container health
-make clean       # stop + remove volumes + remove image
+python -m venv .venv && source .venv/Scripts/activate
+pip install -r orchestrator/requirements.txt
+uvicorn orchestrator.app:app --port 8000
+python -m pytest -q orchestrator/tests
 ```
 
-### Frontend
+Requires MongoDB (`MONGODB_URI`). Local Mongo: `docker run -p 27017:27017 mongo`.
+
+### Frontend (Next.js dashboard)
 
 ```sh
 cd frontend
 npm install
-npm run dev      # dev server at localhost:3000
+npm run dev      # http://localhost:3000
 npm run build    # production build
-npm run lint     # ESLint
+```
+
+### Demo
+
+```sh
+python scripts/demo_run.py       # with a worker running; streams 3 SSE beats
 ```
 
 ## Architecture
 
-### System overview
-
 ```
-user / web → orchestrator :8000 (FastAPI, MongoDB)
-                 ↓ HTTP control plane
-           node-a :7000          node-b :7000
-           (entry worker)        (exit worker)
-           AXL daemon :7001 ←→ AXL daemon :7001  (P2P TLS)
+Next.js dashboard (frontend/) ──HTTP──▶ FastAPI orchestrator :8000 (control plane, no inference)
+                                                │ HTTP /generate (SSE)
+                                                ▼
+   consumer worker :7000  ◀── QVAC P2P delegated inference ──▶  provider worker :7000
+   (router: local vs delegate, fallbackToLocal)                 (startQVACProvider serves model)
+              │                                                            │
+              └───────────── worker/logs/worker.jsonl (audit) ────────────┘
 ```
 
-A **pool** is a named inference cluster of exactly 2 workers. The **entry** worker holds layers 0..mid-1 (embed + first half); the **exit** holds layers mid..N-1 (second half + lm_head). Hidden states travel entry→exit over AXL; sampled tokens travel exit→entry over AXL. All control (configure, load, unload, generate) goes HTTP through the orchestrator.
+### Worker internals (`worker/src/`)
 
-### Inference token loop
+- `server.ts` — Fastify app. Exposes `POST /generate` (SSE) and `GET /info`.
+  Picks `BIG_LLM` for `provider`, `SMALL_LLM` for `consumer`. Writes the audit
+  log to `logs/worker.jsonl`.
+- `router.ts` — decides `local` vs `delegate` per request by job size, modality,
+  and device RAM (`RAM_GB`).
+- `qvac-llm.ts` / `qvac-rag.ts` / `qvac-vision.ts` — the three QVAC engines:
+  local LLM completion, RAG retrieval, and multimodal vision. All inference goes
+  through `@qvac/sdk`.
+- `delegate.ts` — wraps QVAC's P2P delegated inference. Provider runs
+  `startQVACProvider`; consumer calls `loadModel({ delegate: { providerPublicKey } })`
+  then `completion`, with `fallbackToLocal`. Key-addressed over hyperswarm/hyperdht
+  (no topic/pubsub).
+- `audit.ts` — structured JSON-Lines audit logger (`model_load` and `inference`
+  records with prompt/tokens/ttftMs/tokensPerSec).
 
-`entry_generate` in `worker/pipeline.py`:
-1. Tokenize prompt → `forward_entry` → hidden states tensor
-2. Serialize tensor with `framing.pack_tensor` (4-byte LE header_len + JSON header + raw bytes) → `axl.send` to exit peer
-3. Wait on `EntryDispatcher` queue for a token int back from AXL
-4. Append token, run next `forward_entry` step with that token, repeat until EOS or max_tokens
-5. Send a `control/end` frame to signal the exit to drop its KV cache
+### Orchestrator internals (`orchestrator/`)
 
-`exit_loop` in `worker/pipeline.py` runs as a background asyncio task:
-- Receives hidden state frames via `axl.recv` polling
-- Calls `forward_exit` → samples next token (`sample_next_token`)
-- Sends token back via `axl.send` to the from-peer address
+- `app.py` — FastAPI control plane. Pools/nodes registry, auth, dispatch to the
+  worker, a `healthcheck_loop` that polls each worker's `/info` every 10s, an
+  audit ring (`logs/orchestrator.jsonl`), and `/api/state` for the dashboard. It
+  does **no** inference — it dispatches to the worker over HTTP.
+- `api/openai_compat.py` — OpenAI-compatible shim: `/v1/chat/completions`
+  (streaming) and `/v1/models`, resolving a pool by name then dispatching to the
+  same worker pipeline.
+- `api/infer.py` — native pool inference routes.
+- `worker_client.py` — HTTP client that calls the worker's `/generate`.
+- `db.py` — Motor (async MongoDB): `users`, `nodes`, `pools` collections.
+- A **pool** maps a model to a single worker node, optionally with a
+  `delegate_peer_id` peer it may delegate to over the mesh. State:
+  `registered → configured → loaded`; only `loaded` pools serve inference.
 
-Both sides maintain `DynamicCache` (HuggingFace KV cache) keyed by `request_id`; the cache is dropped on `unload` or receipt of a `control/end` frame.
+### Frontend (`frontend/`)
 
-### Worker internals
-
-- `worker/model.py`: `SplitModel` — loads only the assigned layer slice from a full HuggingFace `AutoModelForCausalLM`. Entry keeps `embed_tokens + layers[start:mid]`; exit keeps `layers[mid:end] + norm + lm_head`. Tied lm_head/embed_tokens weights are detached on exit to survive `del full`.
-- `worker/axl_client.py`: thin HTTP wrapper around the AXL daemon's `/send`, `/recv`, `/topology` endpoints. `send` is synchronous (called via `asyncio.to_thread`); `recv` is async-polling.
-- `worker/framing.py`: binary wire format shared by both sides — `pack`/`unpack` for generic frames, `pack_tensor`/`unpack_tensor` for hidden states (bfloat16 is round-tripped via uint8 view because numpy lacks bfloat16).
-
-### Orchestrator internals
-
-- `orchestrator/app.py`: FastAPI with a background `healthcheck_loop` that polls `/info` on every registered worker every 10 s and marks workers unhealthy after 3 consecutive failures.
-- `orchestrator/db.py`: Motor (async MongoDB). Three collections: `users`, `nodes`, `pools`. Unique indexes on `(owner_username, node_id)` and `(owner_username, name)`.
-- Auth: `X-API-Key` header; keys are generated on registration and stored hashed alongside `password_hash`.
-- Pool state machine: `registered → configured → loaded`. Only `loaded` pools can run inference. Changing pool membership resets `initialized` to false.
-
-### Frontend
-
-Next.js **16** with React 19 and Tailwind CSS v4. **This is not the Next.js you know from training data** — APIs and conventions differ. Read `node_modules/next/dist/docs/` before writing Next.js-specific code.
-
-Route structure:
-- `app/page.tsx` — landing page
-- `app/connect/` — wallet connect flow
-- `app/(app)/` — authenticated shell with shared sidebar (`AppNav`) and page padding (`AppPage`)
-  - `marketplace/` — shard grid (`MarketplaceClient`, `ShardCard`, `ShardDrawer`)
-  - `jobs/` — job list and detail pages
-  - `wallet/` — INFT wallet and reputation
-
-Demo/animation data lives in `frontend/lib/` (`marketplace.ts`, `pipeline.ts`) and the `useDemoLoop` hook drives the animated states.
-
-### Supported models
-
-| Model | Total layers | Split |
-|---|---|---|
-| `meta-llama/Llama-3.2-1B` | 16 | 0–7 / 8–15 |
-| `meta-llama/Llama-3.2-3B` | 28 | 0–13 / 14–27 |
-| `Qwen/Qwen2.5-3B-Instruct` | 36 | 0–17 / 18–35 |
-| `Qwen/Qwen3-4B-Instruct-2507` | 36 | 0–17 / 18–35 |
-
-The split is always `total // 2`. To add a new model, add it to `MODEL_LAYERS` in `orchestrator/app.py`.
+Next.js with React and Tailwind. **This is not the Next.js you know from
+training data** — read `node_modules/next/dist/docs/` before writing
+Next.js-specific code (see `frontend/AGENTS.md`). The dashboard shows the device
+mesh, live routing decisions, per-device TTFT/tokens-per-sec, and the audit log.
+State comes from the orchestrator's `/api/state`.
 
 ## Git conventions
 
-- Do **not** add `Co-Authored-By: Claude` (or any AI model) lines to commit messages.
-- Do not commit files under `docs/superpowers/` or any `PRD-*.md` files — they are gitignored by design.
+- Do not commit files under `docs/superpowers/` or any `PRD-*.md` / `*.plan.md` /
+  `*.spec.md` files — they are gitignored by design.
+- `.venv/`, `node_modules/`, and runtime logs are gitignored. The committed audit
+  sample is `worker/logs/sample-demo-run.jsonl`.
 
 ## Constraints
 
-- Single in-flight generation per cluster — `gen_in_flight` flag in worker state. Concurrent `/infer` calls get HTTP 409.
-- Worker callbacks (`/configure`, `/load`, `/unload`, `/generate`) are **unauthenticated**. Never expose worker ports publicly.
-- CPU-only by default. The bundled `torch` wheel is the CPU build; swap it in `worker/requirements.txt` for the correct CUDA wheel to enable GPU.
-- AXL port is overridden to `7001` (away from the worker's `7000`) in the container's generated `node-config.json`. Don't change this.
-- `PEER_HOST` or `PEER_ADDR` is required; single-worker mode is not supported.
+- All inference MUST go through `@qvac/sdk`. No cloud AI APIs. No blockchain.
+- Worker callbacks (`/generate`, `/info`) are unauthenticated; never expose
+  worker ports publicly.
+- The orchestrator requires MongoDB to start.

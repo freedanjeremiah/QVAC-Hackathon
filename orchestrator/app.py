@@ -8,14 +8,12 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, AsyncIterator, Dict
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
-from fastapi.templating import Jinja2Templates
+from fastapi.responses import JSONResponse
 from pymongo.errors import DuplicateKeyError
 
 from . import db
@@ -319,10 +317,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-TEMPLATES_DIR = Path(__file__).parent / "templates"
-templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
-
-
 @app.get("/health")
 async def health():
     return {"ok": True}
@@ -333,9 +327,11 @@ async def api_models():
     return {"models": list(SUPPORTED_MODELS)}
 
 
-@app.get("/", response_class=HTMLResponse)
-async def index(request: Request):
-    return templates.TemplateResponse("index.html", {"request": request})
+@app.get("/")
+async def index():
+    # The dashboard UI lives in the Next.js app under frontend/. The
+    # orchestrator is a pure JSON control plane; / just points there.
+    return {"service": "qvac-mesh-orchestrator", "dashboard": "run the Next.js app in frontend/"}
 
 
 @app.post("/auth/register", response_model=AuthResponse)
@@ -377,8 +373,8 @@ async def nodes_register(
 
     update = {
         "ip_address": body.ip_address,
-        "axl_peer_id": body.axl_peer_id,
-        "axl_ipv6": body.axl_ipv6,
+        "peer_id": body.peer_id,
+        "peer_addr": body.peer_addr,
         "worker_url": body.worker_url,
         "status": "registered",
         "fail_count": 0,

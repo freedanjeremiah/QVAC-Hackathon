@@ -5,13 +5,13 @@ import * as React from "react";
 export type Tweaks = {
   palette: string;
   dark: boolean;
-  showCoalition: boolean;
+  showMesh: boolean;
 };
 
 const DEFAULTS: Tweaks = {
   palette: "emerald",
   dark: false,
-  showCoalition: true,
+  showMesh: true,
 };
 
 const KEY = "cp_tweaks_v1";

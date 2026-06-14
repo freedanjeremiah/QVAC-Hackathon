@@ -71,7 +71,7 @@ export default function DashNodes() {
                 <KV k="role"          v={n.role ?? "—"}/>
                 <KV k="layers"        v={n.layers ? `L${n.layers[0]}–${n.layers[1]}` : "—"}/>
                 <KV k="model"         v={n.model ?? "—"}/>
-                <KV k="peer_id"       v={n.axl_peer_id ? truncHex(n.axl_peer_id, 8, 6) : "—"}/>
+                <KV k="peer_id"       v={n.peer_id ? truncHex(n.peer_id, 8, 6) : "—"}/>
                 <KV k="ip_address"    v={n.ip_address ?? "—"}/>
                 <KV k="worker_url"    v={n.worker_url ?? "—"}/>
                 <KV k="last_seen"     v={n.last_seen ? new Date(n.last_seen).toLocaleTimeString() : "—"}/>

@@ -53,9 +53,9 @@ export function TweaksPanel({
 
           <Section title="Network graph">
             <Toggle
-              label="Show coalition"
-              value={tweaks.showCoalition}
-              onChange={(v) => set("showCoalition", v)}
+              label="Show mesh"
+              value={tweaks.showMesh}
+              onChange={(v) => set("showMesh", v)}
             />
           </Section>
         </div>

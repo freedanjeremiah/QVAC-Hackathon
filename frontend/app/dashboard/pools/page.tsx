@@ -191,7 +191,7 @@ function PoolDetail({
 }: {
   pool: Pool;
   models: Record<string, number>;
-  availableNodes: { node_id: string; status: string; axl_peer_id: string | null }[];
+  availableNodes: { node_id: string; status: string; peer_id: string | null }[];
   onClose: () => void;
   onInitialize: (p: Pool, model: string) => void;
   onAddNode: (p: Pool, nodeId: string) => void;
