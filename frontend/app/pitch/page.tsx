@@ -67,71 +67,6 @@ function Stat({ value, label, color = ACCENT, sub }: { value: string; label: str
   );
 }
 
-function SectionHeader({ name, eyebrow, color }: { name: string; eyebrow: string; color: string }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 18, marginBottom: 22 }}>
-      <div style={{ position: "relative", width: 64, height: 64, flexShrink: 0 }}>
-        <div style={{
-          position: "absolute", inset: -10, borderRadius: 20,
-          background: `radial-gradient(circle, ${color}33, transparent 70%)`,
-          animation: "pitch-pulse 2.4s ease-in-out infinite",
-        }}/>
-        <div style={{ width: 64, height: 64, borderRadius: 14, position: "relative", border: `1px solid ${BORDER}`, background: SURFACE_2, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 22, color }}>
-          {name.trim().charAt(0).toUpperCase()}
-        </div>
-      </div>
-      <div>
-        <Eyebrow color={color}>{eyebrow}</Eyebrow>
-        <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 26, color: "#F4F4F0", marginTop: 6, letterSpacing: "-0.01em" }}>{name}</div>
-      </div>
-    </div>
-  );
-}
-
-function RepoBadge({ label, status = "shipped", color, href }: { label: string; status?: "open" | "live" | "shipped"; color: string; href?: string }) {
-  const dot = status === "live" ? LOCAL : status === "shipped" ? "#34D399" : color;
-  const inner = (
-    <>
-      <span style={{ width: 7, height: 7, borderRadius: 4, background: dot, animation: "pitch-pulse 1.6s ease-in-out infinite" }}/>
-      <span style={{ color }}>{label}</span>
-      <span style={{ color: TEXT3, textTransform: "uppercase", letterSpacing: "0.08em", fontSize: 10 }}>· {status}</span>
-      {href && <span style={{ color: TEXT3, fontSize: 11, marginLeft: 2 }}>↗</span>}
-    </>
-  );
-  const baseStyle: React.CSSProperties = {
-    display: "inline-flex", alignItems: "center", gap: 8,
-    padding: "5px 10px", borderRadius: 6,
-    background: `${color}11`, border: `1px solid ${color}33`,
-    fontFamily: FONT_MONO, fontSize: 11, color: "#F4F4F0",
-    textDecoration: "none", cursor: href ? "pointer" : "default",
-  };
-  if (href) {
-    return <a href={href} target="_blank" rel="noopener noreferrer" style={baseStyle}>{inner}</a>;
-  }
-  return <span style={baseStyle}>{inner}</span>;
-}
-
-function InnovCard({ children, color, style }: { children: React.ReactNode; color: string; style?: React.CSSProperties }) {
-  return (
-    <div style={{
-      background: SURFACE,
-      border: `1px solid ${BORDER}`,
-      borderTop: `2px solid ${color}`,
-      borderRadius: 14, padding: 20,
-      display: "flex", flexDirection: "column", gap: 12,
-      position: "relative", overflow: "hidden",
-      ...style,
-    }}>
-      <div style={{
-        position: "absolute", top: -40, right: -40, width: 120, height: 120,
-        background: `radial-gradient(circle, ${color}22, transparent 70%)`,
-        pointerEvents: "none",
-      }}/>
-      {children}
-    </div>
-  );
-}
-
 function useTick(ms = 16) {
   const [t, setT] = useState(0);
   useEffect(() => {
@@ -623,123 +558,36 @@ const SLIDES: Slide[] = [
     ),
   },
   {
-    id: "cap-delegation",
-    label: "How it works · Delegation",
+    id: "qvac",
+    label: "Built on QVAC",
     content: (
-      <div>
-        <SectionHeader name="P2P delegated inference" eyebrow="Built on the QVAC SDK" color={CYAN}/>
-        <h2 className="pitch-h2-lg" style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 56, color: "#F4F4F0", letterSpacing: "-0.03em", lineHeight: 1.05, margin: "0 0 16px" }}>
-          Delegate to a peer —<br/>with a safety net.
+      <div style={{ maxWidth: 1280 }}>
+        <Eyebrow color={ACCENT_BRIGHT}>Powered end to end by @qvac/sdk</Eyebrow>
+        <h2 className="pitch-h2-lg" style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 64, color: "#F4F4F0", letterSpacing: "-0.03em", lineHeight: 1.05, margin: "14px 0 20px", maxWidth: 1100 }}>
+          It&apos;s all QVAC.
         </h2>
-        <p style={{ fontFamily: FONT_BODY, fontSize: 16, color: TEXT2, lineHeight: 1.55, marginBottom: 28, maxWidth: 880 }}>
-          A provider serves its model to the mesh with startQVACProvider. A consumer loads it by public key and runs completion over QVAC&apos;s P2P delegated inference — key-addressed over hyperswarm/hyperdht, no topic or pubsub. fallbackToLocal means a missing peer never means a failed request.
+        <p style={{ fontFamily: FONT_BODY, fontSize: 17, color: TEXT2, lineHeight: 1.5, marginBottom: 28, maxWidth: 920 }}>
+          One SDK runs the whole mesh. Every model load, every token, every retrieval and image — and the peer-to-peer delegation between devices — goes through the QVAC SDK. Nothing else touches a model. <span style={{ color: "#F4F4F0", fontWeight: 500 }}>No cloud AI. No blockchain.</span>
         </p>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 18 }}>
-          <InnovCard color={CYAN}>
-            <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 18, color: "#F4F4F0", letterSpacing: "-0.01em" }}>Key-addressed mesh</div>
-            <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: TEXT2, lineHeight: 1.55 }}>
-              Consumers reach a provider by its public key over hyperswarm/hyperdht — direct, no broker, no pubsub topic.
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 20, marginBottom: 28 }}>
+          {[
+            { n: "Engines", t: "LLM · RAG · Vision", d: "QVAC's llamacpp completion, on-device RAG over a local corpus, and multimodal vision — three modalities, one SDK, all on-device.", c: ACCENT_BRIGHT },
+            { n: "Mesh", t: "P2P delegated inference", d: "startQVACProvider serves a model to peers; a consumer loads it by public key and runs completion over QVAC P2P, with fallbackToLocal so a request never fails.", c: CYAN },
+            { n: "Trust", t: "Private + audited", d: "On the local path nothing leaves the device. Every run — local or delegated — lands in a structured QVAC audit log: target, TTFT, tokens/sec.", c: GOLD },
+          ].map(s => (
+            <div key={s.n} style={{ background: SURFACE, border: `1px solid ${BORDER}`, borderRadius: 16, padding: 22, borderTop: `3px solid ${s.c}` }}>
+              <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: s.c, fontWeight: 500, letterSpacing: "0.08em", textTransform: "uppercase" }}>{s.n}</div>
+              <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 22, color: "#F4F4F0", marginTop: 12, letterSpacing: "-0.01em" }}>{s.t}</div>
+              <div style={{ fontFamily: FONT_BODY, fontSize: 14, color: TEXT2, marginTop: 12, lineHeight: 1.55 }}>{s.d}</div>
             </div>
-            <div style={{ marginTop: "auto", paddingTop: 8 }}>
-              <Pill color={CYAN} bg="rgba(34,211,238,0.12)">hyperdht</Pill>
-            </div>
-          </InnovCard>
-          <InnovCard color={LOCAL}>
-            <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 18, color: "#F4F4F0", letterSpacing: "-0.01em" }}>Automatic fallback</div>
-            <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: TEXT2, lineHeight: 1.55 }}>
-              If the provider is unreachable, the consumer completes the job on-device. The request always resolves.
-            </div>
-            <div style={{ marginTop: "auto", paddingTop: 8 }}>
-              <Pill color={LOCAL} bg="rgba(52,211,153,0.12)">fallbackToLocal</Pill>
-            </div>
-          </InnovCard>
-          <InnovCard color={ACCENT_BRIGHT}>
-            <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 18, color: "#F4F4F0", letterSpacing: "-0.01em" }}>Size-aware routing</div>
-            <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: TEXT2, lineHeight: 1.55 }}>
-              A pure router weighs job size, modality, and device RAM to pick local vs delegate — testable, no I/O.
-            </div>
-            <div style={{ marginTop: "auto", paddingTop: 8 }}>
-              <Pill color={ACCENT_BRIGHT} bg={`${ACCENT_DEEP}33`}>router.ts</Pill>
-            </div>
-          </InnovCard>
+          ))}
         </div>
-      </div>
-    ),
-  },
-  {
-    id: "cap-multimodal",
-    label: "How it works · Multimodal",
-    content: (
-      <div>
-        <SectionHeader name="Local LLM · RAG · Vision" eyebrow="Built on the QVAC SDK" color={ACCENT_BRIGHT}/>
-        <h2 className="pitch-h2-lg" style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 56, color: "#F4F4F0", letterSpacing: "-0.03em", lineHeight: 1.05, margin: "0 0 16px" }}>
-          Not just text.<br/>RAG and vision, all local.
-        </h2>
-        <p style={{ fontFamily: FONT_BODY, fontSize: 16, color: TEXT2, lineHeight: 1.55, marginBottom: 28, maxWidth: 880 }}>
-          Three QVAC engines, all running through @qvac/sdk: local LLM completion, RAG retrieval over an on-device corpus, and multimodal vision. The same router and delegation path apply to every modality.
-        </p>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 18 }}>
-          <InnovCard color={ACCENT_BRIGHT}>
-            <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 18, color: "#F4F4F0", letterSpacing: "-0.01em" }}>LLM completion</div>
-            <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: TEXT2, lineHeight: 1.55 }}>
-              Streamed token generation on-device via the QVAC llamacpp engine — TTFT and tokens/sec measured per run.
-            </div>
-            <div style={{ marginTop: "auto", paddingTop: 8 }}><Pill>qvac-llm</Pill></div>
-          </InnovCard>
-          <InnovCard color={LOCAL}>
-            <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 18, color: "#F4F4F0", letterSpacing: "-0.01em" }}>RAG retrieval</div>
-            <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: TEXT2, lineHeight: 1.55 }}>
-              Embeds a local corpus and retrieves context to ground answers — the documents never leave the device.
-            </div>
-            <div style={{ marginTop: "auto", paddingTop: 8 }}><Pill color={LOCAL} bg="rgba(52,211,153,0.12)">qvac-rag</Pill></div>
-          </InnovCard>
-          <InnovCard color={CYAN}>
-            <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 18, color: "#F4F4F0", letterSpacing: "-0.01em" }}>Vision</div>
-            <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: TEXT2, lineHeight: 1.55 }}>
-              Multimodal image understanding through a local Gemma vision model — delegated to a provider when needed.
-            </div>
-            <div style={{ marginTop: "auto", paddingTop: 8 }}><Pill color={CYAN} bg="rgba(34,211,238,0.12)">qvac-vision</Pill></div>
-          </InnovCard>
-        </div>
-      </div>
-    ),
-  },
-  {
-    id: "cap-privacy",
-    label: "How it works · Privacy",
-    content: (
-      <div>
-        <SectionHeader name="Private + observable" eyebrow="Built on the QVAC SDK" color={GOLD}/>
-        <h2 className="pitch-h2-lg" style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 56, color: "#F4F4F0", letterSpacing: "-0.03em", lineHeight: 1.05, margin: "0 0 16px" }}>
-          Private by default.<br/>Fully observable.
-        </h2>
-        <p style={{ fontFamily: FONT_BODY, fontSize: 16, color: TEXT2, lineHeight: 1.55, marginBottom: 28, maxWidth: 880 }}>
-          On the local path, your prompt and data never leave the machine. Every inference — local or delegated — is written to a structured JSON-Lines audit log: the routing decision, prompt size, token count, time-to-first-token, and throughput. Trust, but verify.
-        </p>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 18 }}>
-          <InnovCard color={GOLD}>
-            <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 18, color: "#F4F4F0", letterSpacing: "-0.01em" }}>Structured audit</div>
-            <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: TEXT2, lineHeight: 1.55 }}>
-              model_load and inference records in worker.jsonl — every run accountable, replayable, inspectable.
-            </div>
-            <div style={{ marginTop: "auto", paddingTop: 8 }}>
-              <RepoBadge label="QVAC-Hackathon" status="live" color={GOLD} href="https://github.com/freedanjeremiah/QVAC-Hackathon"/>
-            </div>
-          </InnovCard>
-          <InnovCard color={LOCAL}>
-            <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 18, color: "#F4F4F0", letterSpacing: "-0.01em" }}>No data egress</div>
-            <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: TEXT2, lineHeight: 1.55 }}>
-              The local path contacts no external service. Your data stays on the device that owns it.
-            </div>
-            <div style={{ marginTop: "auto", paddingTop: 8 }}><Pill color={LOCAL} bg="rgba(52,211,153,0.12)">no cloud</Pill></div>
-          </InnovCard>
-          <InnovCard color={ACCENT_BRIGHT}>
-            <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 18, color: "#F4F4F0", letterSpacing: "-0.01em" }}>Live dashboard</div>
-            <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: TEXT2, lineHeight: 1.55 }}>
-              A control-plane dashboard shows the device mesh, live routing decisions, per-device TTFT/tokens-per-sec, and the audit feed.
-            </div>
-            <div style={{ marginTop: "auto", paddingTop: 8 }}><Pill color={ACCENT_BRIGHT} bg={`${ACCENT_DEEP}33`}>observable</Pill></div>
-          </InnovCard>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <Pill>@qvac/sdk</Pill>
+          <Pill color={ACCENT_BRIGHT} bg={`${ACCENT_DEEP}33`}>llamacpp completion</Pill>
+          <Pill color={LOCAL} bg="rgba(52,211,153,0.1)">on-device RAG</Pill>
+          <Pill color={CYAN} bg="rgba(34,211,238,0.1)">hyperdht P2P</Pill>
+          <Pill color={GOLD} bg="rgba(251,191,36,0.12)">structured audit</Pill>
         </div>
       </div>
     ),

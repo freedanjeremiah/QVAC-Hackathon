@@ -169,17 +169,6 @@ lines:
 
 ## Demo video
 
-<!-- TODO: add unlisted YouTube link -->
-
----
-
-## Submission checklist (TODO for human)
-
-- [ ] Record an unlisted YouTube video of the 3-beat demo (small prompt → larger
-      generation → RAG query, showing live routing and the audit log).
-- [ ] Fill in the **Hardware specs** table above with real device specs.
-- [ ] Push the `feat/qvac-delegation-mesh` branch and open it as the repo's main.
-- [ ] Submit on DoraHacks (track: **General Purpose devices**). Answers:
-      remote AI APIs = **none**; audit log = **yes**
-      (`worker/logs/worker.jsonl`).
-- [ ] Submit before **Jun 21 2026 23:59 UTC**.
+[Watch the demo on YouTube](https://youtu.be/7Sbj3S2gGbE) — the full flow:
+device mesh, live routing decisions, on-device token streaming, per-device
+TTFT/tokens-per-sec, and the audit log.
