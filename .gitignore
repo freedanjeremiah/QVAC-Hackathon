@@ -10,6 +10,11 @@ __pycache__/
 # Node
 node_modules/
 
+# Installed agent skills / tooling — local only, not part of the project
+.agents/
+.claude/
+skills-lock.json
+
 # Plans, specs, and PRDs — keep out of version control
 docs/superpowers/
 PRD-*.md

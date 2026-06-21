@@ -26,6 +26,19 @@ export default function DashPools() {
   const [busy, setBusy] = React.useState(false);
   const [opErr, setOpErr] = React.useState<string | null>(null);
 
+  // Keep the open modal in sync with refreshed/polled pool data so the lifecycle
+  // controls (add node -> initialize -> load) advance as state changes. Must run
+  // before any early return to satisfy the rules of hooks.
+  React.useEffect(() => {
+    if (!open) return;
+    const fresh = (data?.pools ?? []).find((p) => p.name === open.name);
+    if (fresh) {
+      setOpen((prev) =>
+        prev && JSON.stringify(prev) !== JSON.stringify(fresh) ? fresh : prev,
+      );
+    }
+  }, [data, open]);
+
   if (!authed) {
     return <Card padding={32}>Sign in at <a href="/connect" style={{ color: T.primary }}>/connect</a> first.</Card>;
   }
@@ -122,7 +135,7 @@ export default function DashPools() {
 
         {pools.length === 0 && (
           <div style={{ padding: 24, fontFamily: FONT_BODY, fontSize: 13, color: T.text3 }}>
-            No pools yet. Create one above, then add 2 nodes and initialize a model.
+            No pools yet. Create one above, then add a node and initialize a model.
           </div>
         )}
 
@@ -250,10 +263,10 @@ function PoolDetail({
             </div>
           )}
 
-          {pool.node_ids.length < 2 && availableNodes.length > 0 && (
+          {pool.node_ids.length < 1 && availableNodes.length > 0 && (
             <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: 14 }}>
               <div style={{ fontFamily: FONT_BODY, fontSize: 12, color: T.text3, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>
-                Add a node ({pool.node_ids.length}/2)
+                Add a node ({pool.node_ids.length}/1)
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <select value={pickNode} onChange={(e) => setPickNode(e.target.value)}
@@ -265,7 +278,7 @@ function PoolDetail({
             </div>
           )}
 
-          {pool.node_ids.length === 2 && !pool.initialized && (
+          {pool.node_ids.length === 1 && !pool.initialized && (
             <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: 14 }}>
               <div style={{ fontFamily: FONT_BODY, fontSize: 12, color: T.text3, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>
                 Initialize

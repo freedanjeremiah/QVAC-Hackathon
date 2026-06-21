@@ -1,0 +1,26 @@
+{
+  "$schema": "https://qvac.tether.io/hackathon/remote-apis.schema.json",
+  "project": "QVAC Edge-AI P2P Delegation Mesh",
+  "track": "General Purpose devices",
+  "summary": "No cloud AI / inference APIs are used. All LLM, RAG, and vision inference runs locally through the QVAC SDK (@qvac/sdk), or is delegated peer-to-peer to another device owned by the user over QVAC's P2P transport (hyperswarm/hyperdht). No prompts or user data are sent to any third-party service.",
+  "cloud_ai_apis": "none",
+  "remote_calls": [
+    {
+      "name": "QVAC model download (first run only)",
+      "purpose": "On first launch the QVAC SDK downloads the selected open model weights to the local cache (~/.qvac/models). Inference never leaves the device afterward.",
+      "endpoint": "QVAC SDK model registry / hosting (managed by @qvac/sdk)",
+      "data_sent": "Model identifier only. No prompts, no user data.",
+      "frequency": "Once per model, cached locally thereafter; offline on subsequent runs.",
+      "optional": false
+    },
+    {
+      "name": "P2P peer discovery (hyperswarm / hyperdht)",
+      "purpose": "Key-addressed peer discovery so a consumer device can reach a provider device by its public key for delegated inference. This is device-to-device transport, not a hosted API.",
+      "endpoint": "Public DHT bootstrap nodes (hyperdht) — transport layer only",
+      "data_sent": "Public key / connection metadata for NAT traversal. No prompts, no inference payloads to third parties; inference payloads flow only between the user's own devices.",
+      "frequency": "During mesh connection setup.",
+      "optional": true
+    }
+  ],
+  "notes": "The orchestrator (FastAPI) and dashboard (Next.js) call only the local worker over HTTP on the LAN/localhost; they make no third-party API calls. MongoDB is a local/self-hosted datastore for control-plane state, not an AI service."
+}

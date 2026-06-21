@@ -61,14 +61,29 @@ inference; all inference happens on the Node workers through QVAC.
 
 The hackathon rules require disclosing the device(s) the demo runs on.
 
-<!-- TODO: fill in your real hardware before submitting -->
+Track: **General Purpose devices** (≤ 32 GB RAM). The main device, per the
+track rule (the highest-capacity node in the mesh), is the Acer Predator.
 
-| Device | CPU | GPU | RAM | Storage | OS |
-|---|---|---|---|---|---|
-| Provider (dev machine) | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
-| Consumer (peer device) | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
+| Device | Role | CPU | GPU | RAM | Storage | OS |
+|---|---|---|---|---|---|---|
+| **Acer Predator Helios Neo 16** | Provider (main) | Intel Core i9-14900HX (14th gen) | NVIDIA GeForce RTX 4070 Laptop · 8 GB | 16 GB | 1 TB NVMe SSD | Windows 11 |
+| **Lenovo IdeaPad Gaming 3 15IHU6 (82K1)** | Provider / consumer | Intel Core i5-11320H · 4C/8T @ 3.2 GHz | NVIDIA GeForce RTX 3050 Laptop · 4 GB | 16 GB | 512 GB NVMe SSD (Toshiba KBG40ZNT512G) | Windows 11 (build 26200) |
+| **Apple MacBook Air (M1)** | Consumer (edge peer) | Apple M1 · 8-core CPU | 7-core GPU (unified memory) | 8 GB | 256 GB SSD | macOS |
+| Oracle Ampere A1 (ARM) | Dev / CI node — **cloud, not a demo device** | Ampere Altra · 4 vCPU | — (CPU inference) | 24 GB | — | Ubuntu Linux (ARM64) |
 
-Proven on the dev machine: GPU inference at **~120–200 tokens/sec** (see
+> **Disclosure / honesty note:** the Oracle Ampere A1 is a cloud ARM VM used
+> only during development and CI. It is **not** part of the demo mesh and is
+> **not** counted as demo hardware — the recorded demo runs entirely on the
+> three consumer devices above, consistent with the no-cloud, on-device premise.
+
+> **TODO (human, mandatory):** attach a **system-profiler / Task Manager
+> screenshot** for each demo device (Acer, Lenovo, MacBook) — the rules
+> require visual hardware proof.
+
+Demo pairing: **Acer Predator (provider, serves the larger model)** ⇄
+**MacBook Air M1 (consumer, 8 GB)** over QVAC P2P — an 8 GB edge device served
+a bigger model by a peer, with no cloud. Proven on the provider's GPU at
+**~120–200 tokens/sec** (see
 [`worker/logs/sample-demo-run.jsonl`](worker/logs/sample-demo-run.jsonl)).
 
 ---

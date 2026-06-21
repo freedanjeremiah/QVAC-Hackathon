@@ -103,6 +103,49 @@ app.get("/healthz", async () => ({
   modelLoaded,
 }));
 
+// Orchestrator control-plane contract. The orchestrator drives a pool lifecycle
+// registered -> configured -> loaded and reads it back from GET /info as
+// { model, loaded }. These are CONTROL-PLANE flags, distinct from `modelLoaded`
+// (whether the model is in memory): the model is kept warm in memory from
+// startup for the direct /generate path, while the pool may be unconfigured.
+//   /configure -> sets configuredModel  (=> orchestrator status "configured")
+//   /load      -> sets poolLoaded=true  (=> orchestrator status "loaded")
+//   /unload    -> clears poolLoaded     (model stays warm in memory)
+let configuredModel: string | null = null;
+let poolLoaded = false;
+
+app.get("/info", async () => ({
+  ok: true,
+  kind: NODE_KIND,
+  deviceId: DEVICE_ID,
+  // `model` non-null => "configured"; `loaded` true => "loaded".
+  model: poolLoaded ? MODEL_NAME : configuredModel,
+  loaded: poolLoaded,
+  modelInMemory: modelLoaded,
+  ramGB: RAM_GB,
+}));
+
+app.post("/load", async () => {
+  if (!modelLoaded) {
+    app.log.info(`/load: loading ${MODEL_NAME}...`);
+    await llm.load();
+    modelLoaded = true;
+    audit.modelLoad(MODEL_NAME);
+    app.log.info(`/load: ${MODEL_NAME} loaded`);
+  }
+  configuredModel = configuredModel ?? MODEL_NAME;
+  poolLoaded = true;
+  app.log.info(`/load: pool live (serving ${MODEL_NAME})`);
+  return { ok: true, model: MODEL_NAME, loaded: true };
+});
+
+app.post("/unload", async () => {
+  // Take the pool offline but keep the model warm in memory for direct callers.
+  poolLoaded = false;
+  app.log.info(`/unload: pool offline (${MODEL_NAME} kept warm in memory)`);
+  return { ok: true, loaded: false };
+});
+
 interface ConfigureBody {
   model?: string;
 }
@@ -114,6 +157,8 @@ app.post<{ Body: ConfigureBody }>("/configure", async (req) => {
       `/configure requested model "${requested}" but "${MODEL_NAME}" is already loaded; not hot-swapping (Task 4 scope)`,
     );
   }
+  // Mark the node configured for the orchestrator state machine.
+  configuredModel = requested ?? MODEL_NAME;
   return { ok: true };
 });
 
